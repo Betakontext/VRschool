@@ -1,6 +1,3 @@
-// SPDX-FileCopyrightText: 2026 Christoph Medicus
-// SPDX-License-Identifier: MIT
-
 (()=>{
     const scene=document.querySelector('a-scene'),panel=document.getElementById('panel-Kunstraum'),launch=document.getElementById('artStudioLaunch');
     if(!scene||!panel||!launch)return;
@@ -38,3 +35,5 @@
  },1000);
  window.addEventListener('pagehide',()=>clearInterval(timer),{once:true});
 })();
+
+(()=>{const own=document.currentScript;const src=new URL('kunstraum-info-position.js',own?.src||document.baseURI).href;const script=document.createElement('script');script.src=src;script.async=true;document.head.appendChild(script);})();

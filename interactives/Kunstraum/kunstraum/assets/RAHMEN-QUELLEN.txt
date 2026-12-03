@@ -1,0 +1,7 @@
+Fotografische Holztextur: Wood Table 001 / Poly Haven
+Fotografie: Dimitrios Savva; Verarbeitung: Rico Cilliers
+Quelle: https://polyhaven.com/a/wood_table_001
+Lizenz: CC0, https://polyhaven.com/license
+Dateien: frame-wood.jpg (Diffuse), frame-wood-normal.jpg (Normal GL), jeweils 1K.
+Die Texturen sind lokal enthalten. Kein externer Abruf beim Spielen.
+Die Rahmenform ist 3D-Geometrie mit fotografierter Oberfläche, kein Foto eines vollständigen fertigen Rahmens.
