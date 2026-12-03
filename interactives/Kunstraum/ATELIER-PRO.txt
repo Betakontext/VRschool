@@ -1,0 +1,9 @@
+Atelier Pro: beschriftete Pigmentproben statt bunter Knöpfe; Werkzeugkarten mit sichtbaren Strichproben; ruhige Papier-/Materialoberflächen; klar ausgerichtete Kopfzeile. Alle bestehenden Malwerkzeuge, Galerie, Pinselreinigung, Sicherungen und die einmalige Zwei-Sekunden-Diashow bleiben erhalten.
+
+Der große Ausstellungsrahmen bleibt an seiner Position. Seine Materialien versuchen nun, die vorhandene Panorama-Textur als Reflexionsumgebung zu nutzen, ohne Szene, Beleuchtung oder Panorama global zu ändern.
+
+Der weiße Infokasten im Kunstraum wird über info-icon-Kunstraum zentriert. Die Position und Funktion des Info-Symbols und des Startbuttons ändern sich nicht. Bei abweichenden Element-IDs oder Elternknoten erfolgt sicherheitshalber keine Anpassung.
+
+Recherche: https://www.jacksonsart.com/de-de/a-guide-to-acrylic-painting und https://polyhaven.com/a/hanging_picture_frame_01 . Quellen der Bildmaterialien liegen im assets-Ordner. Farbmischung bleibt eine vereinfachte digitale Simulation, keine exakte physikalische Pigmentsimulation.
+
+Nur interactives/Kunstraum ersetzen und Strg+F5 neu laden; Hauptindex nicht ersetzen. Vollständiges Löschen der Browserdaten erfordert die heruntergeladene Galerie-Sicherung.
