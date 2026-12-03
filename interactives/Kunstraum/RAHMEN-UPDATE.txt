@@ -1,0 +1,25 @@
+NEUES RAHMENMODELL
+
+Diese Version ersetzt ausschließlich die frühere Block-/Holzleisten-Darstellung.
+Der sichtbare Rahmen verwendet nun das lizenzierte Originalmodell
+„Hanging Picture Frame 01“ von James Ray Cock / Poly Haven (CC0).
+
+Enthalten sind Profil, Passepartout, Rückwand und Aufhängungsdetails samt
+Original-Materialkarten. Motiv und Glasscheibe des Quellmodells wurden entfernt,
+damit nur eure gespeicherten Schülerbilder sichtbar bleiben.
+
+Position und äußere Größe bleiben erhalten: 0 2.4 6.5, Drehung 0 180 0,
+äußere Abmessungen ungefähr 4.4 x 3.67.
+Die Diashow zeigt weiterhin alle Bilder einmal je 2 Sekunden und kehrt dann
+automatisch zum zuletzt gespeicherten Bild zurück. Keine Änderungen an eurer
+Panorama-Datei oder den bisherigen Raumpositionen.
+
+Der neue Rahmen ist nicht länger aus Tischholz-Fototexturen aufgebaut;
+ältere Hinweise in AKTUELLES-KUNSTWERK.txt beschreiben den vorherigen Stand.
+
+Installation: Nur interactives/Kunstraum ersetzen. Hauptindex NICHT ersetzen.
+Browser danach mit Strg+F5 neu laden.
+
+Geprüft: Originaldownloads via Prüfsummen, lokale GLB-Ressourcen, Syntax,
+Diashow-Test und unveränderte Position. Kein vollständiger visueller Test
+in eurer Tour möglich, da deren Hauptindex hier nicht vorliegt.
