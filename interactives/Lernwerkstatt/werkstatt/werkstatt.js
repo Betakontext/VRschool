@@ -1,2276 +1,471 @@
 // SPDX-FileCopyrightText: 2026 Christoph Medicus
 // SPDX-License-Identifier: MIT
+// Three-dimensional learning simulation; original loader and classic game preserved.
+(() => {
+ 'use strict';
+ if(window.__werkstatt3DInstalled)return;window.__werkstatt3DInstalled=true;
+ const base=new URL('.',document.currentScript.src),root=document.getElementById('workshopOverlay');
+ const PREPARATION_MS=2800;
+ let requested=parent===window,initialized=false,visible=false,engine=null,preparationStarted=false;
+ let endPreparation;
+ const preparation=new Promise(resolve=>{endPreparation=resolve;});
+ const message=type=>{if(parent!==window)parent.postMessage({type},location.origin);};
+ function open(){
+  requested=true;root.style.display='block';root.setAttribute('aria-hidden','false');
+  if(!preparationStarted){
+   preparationStarted=true;
+   requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(endPreparation,PREPARATION_MS)));
+  }
+  if(initialized){visible=true;engine?.resize();}
+ }
+ function close(){requested=false;visible=false;engine?.stop();root.style.display='none';root.setAttribute('aria-hidden','true');message('werkstatt-close');}
+ window.openWorkshop=open;window.startWorkshopExperience=open;window.closeWorkshop=close;window.wsClose=close;
+ window.addEventListener('message',e=>{if(e.source!==parent||e.origin!==location.origin)return;if(e.data?.type==='werkstatt-open')open();if(e.data?.type==='werkstatt-close')close();});
+ const css=document.createElement('link');css.rel='stylesheet';css.href=new URL('werkstatt-v5.css',base);document.head.append(css);
+ root.classList.add('ws3-root');
+ root.innerHTML=`<div class="ws3-preflight" role="status" style="position:absolute;inset:0;z-index:11;display:grid;place-content:center;background:#e6e1d7;color:#423c34;text-align:center;font-family:system-ui"><img src="${new URL('assets/ws-quinoa-logo.jpg',base)}" alt="Quinoa" style="width:90px;margin:0 auto 20px"><h1>Lernwerkstatt</h1><p>Deine Werkbank wird vorbereitet.</p><span class="ws3-thinload" aria-hidden="true"></span></div>`;
+ const preflight=root.querySelector('.ws3-preflight');
+ if(requested)open();else message('werkstatt-ready');
+ async function boot(){try{
+  const [T,core,{GLTFLoader},detailModule,{joinery},{createHandling,showWelcome,showSafetyPhoto},{buildPrintModel}]=await Promise.all([import(new URL('assets/three.module.js',base)),import(new URL('werkstatt-core.js',base)),import(new URL('assets/GLTFLoader.js',base)),import(new URL('werkstatt-details.js',base)),import(new URL('werkstatt-contracts.js',base)),import(new URL('werkstatt-handling.js',base)),import(new URL('werkstatt-print-models.js',base))]);
+  const renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.25));renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=true;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;renderer.outputColorSpace=T.SRGBColorSpace;renderer.localClippingEnabled=true;
+  const game=new core.Workshop(),stations=['Holz zuschneiden','Kanten glätten','Montage','Verschrauben','3D-Druck'];
+  const printerSteps=new Set(['print','attach','done']),saveKey='quinoa-lernwerkstatt:v1:'+base.pathname;
+  let saveTime=-Infinity,savedWorkshop=null;
+  try{
+   const state=JSON.parse(window.localStorage.getItem(saveKey))?.workshop;
+   if(state&&Object.hasOwn(core.PROJECTS,state.project)&&core.STEPS.some(([id])=>id===state.step))savedWorkshop=state;
+  }catch{}
+  function saveCheckpoint(){
+   if(!game.started)return;
+   savedWorkshop=game.checkpoint();saveTime=performance.now();
+   try{window.localStorage.setItem(saveKey,JSON.stringify({workshop:savedWorkshop}));}catch{}
+  }
+  root.insertAdjacentHTML('beforeend',`<div class="ws3-app" inert aria-hidden="true"><header class="ws3-header"><img class="ws3-logo" src="${new URL('assets/ws-quinoa-logo.jpg',base)}" alt="Quinoa"><div><span class="ws3-eyebrow">QUINOA</span><h1>Lernwerkstatt</h1></div><div class="ws3-header-actions"><button class="ws3-btn ws3-extra" data-action="reset">Neu beginnen</button><button class="ws3-btn" data-action="help">Bedienung</button><button class="ws3-btn ws3-iconbtn" data-action="close" aria-label="Werkstatt schließen">×</button></div></header>
+   <aside class="ws3-side"><div><label for="ws3Project">WERKSTÜCK</label><select class="ws3-project" id="ws3Project">${Object.entries(core.PROJECTS).map(([v,p])=>`<option value="${v}">${p.name}</option>`).join('')}</select></div><ol class="ws3-path">${stations.map((s,i)=>`<li data-station="${i}"><b>${i+1}</b><span>${s}</span></li>`).join('')}</ol><div class="ws3-side-note"><strong>Material & Werkzeug</strong>Maße in Zentimetern.<br>Werkzeuge aus der Ablage nehmen.<br><br>Lernsimulation · Zeiten verkürzt.</div></aside>
+   <main class="ws3-main"><div class="ws3-view"><div class="ws3-viewbar"><div class="ws3-badge"><strong id="ws3SceneTitle">Die Werkbank</strong><br><span id="ws3Measure">Sollmaß: 30 cm</span></div><div class="ws3-views" aria-label="Kamera"><button data-view="work" aria-pressed="true">Werkbank</button><button data-view="top" aria-pressed="false">Von oben</button><button data-view="room" aria-pressed="false">Raum</button></div></div><div class="ws3-tooltip" id="ws3Tip">Werkzeug greifen · Mausrad schiebt näher / weiter</div><div class="ws3-loading" id="ws3Loading"><div><b>Holz, Licht und Werkzeug.</b>Die lokalen Modelle werden geladen …</div></div></div>
+   <section class="ws3-task" aria-labelledby="ws3Title"><div><span class="ws3-stepcount" id="ws3StepCount"></span><h2 id="ws3Title"></h2><p id="ws3Instruction"></p><div class="ws3-printcontrols" hidden id="ws3Print"><label>Modell<select data-setting="model">${Object.entries(core.MODELS).map(([v,n])=>`<option value="${v}">${n}</option>`).join('')}</select></label><label>Material<select data-setting="material"><option>PLA</option><option>PETG</option><option>WOOD-PLA</option><option>TPU</option></select></label><label>Schichthöhe<select data-setting="quality"><option value="draft">0,28 mm · schnell</option><option value="normal" selected>0,20 mm · normal</option><option value="fine">0,12 mm · fein</option></select></label><label data-filament-color><span id="ws17BaseLabel">Grundfarbe</span><input type="color" data-setting="color" value="#bd6f3c" aria-labelledby="ws17BaseLabel"></label><label data-filament-color><span id="ws17AccentLabel">Akzentfarbe</span><input type="color" data-setting="accentColor" value="#f2eee3" aria-labelledby="ws17AccentLabel"></label><img id="ws15SchoolPreview" class="ws15-school-preview" src="${new URL('assets/Quinoa-Schule-3D-Vorschau.webp',base)}" alt="Vorschau des Quinoa-Schulschilds mit erhabener Schrift und Vogelmotiv" hidden></div><div class="ws3-progress" role="progressbar" aria-label="Arbeitsschritt" aria-valuemin="0" aria-valuemax="100"><i></i></div><div class="ws3-readout" id="ws3Readout" aria-live="polite"></div></div><div class="ws3-taskbuttons"><button class="ws3-btn ws3-hold" id="ws3Assist">Geführte Bedienung</button><small class="ws3-assist-note" id="ws3AssistNote">Alternative: gedrückt halten</small><button class="ws3-btn" id="ws16PrintAgain" hidden>Nochmal drucken</button><button class="ws3-btn ws3-primary" id="ws3Next">Weiter</button></div></section></main></div><div class="ws3-modal" id="ws3Modal" hidden></div>`);
+  const $=s=>root.querySelector(s),app=$('.ws3-app'),view=$('.ws3-view'),modal=$('#ws3Modal');view.prepend(renderer.domElement);renderer.domElement.tabIndex=0;renderer.domElement.setAttribute('aria-label','3D-Werkbank. Werkzeuge ziehen oder die geführte Bedienung darunter benutzen.');
+  const scene=new T.Scene();scene.background=new T.Color('#b6a78e');scene.fog=new T.Fog('#b6a78e',26,48);
+  const camera=new T.PerspectiveCamera(43,1,.05,65),ray=new T.Raycaster(),pointer=new T.Vector2(),plane=new T.Plane(new T.Vector3(0,1,0),-3.82),texLoader=new T.TextureLoader(),gltf=new GLTFLoader();
+  const woodMap=texLoader.load(new URL('assets/wood-color.jpg',base).href);woodMap.colorSpace=T.SRGBColorSpace;woodMap.wrapS=woodMap.wrapT=T.RepeatWrapping;woodMap.repeat.set(2,1);woodMap.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+  const normal=texLoader.load(new URL('assets/wood-normal.jpg',base).href);normal.wrapS=normal.wrapT=T.RepeatWrapping;normal.repeat.set(2,1);
+  const benchWood=new T.MeshStandardMaterial({map:woodMap,normalMap:normal,normalScale:new T.Vector2(.22,.22),roughness:.76,color:'#b9b2a1'}),wood=benchWood.clone(),darkWood=benchWood.clone();wood.map=texLoader.load(new URL('assets/oak-color.jpg',base).href);wood.map.colorSpace=T.SRGBColorSpace;wood.normalMap=texLoader.load(new URL('assets/oak-normal.jpg',base).href);wood.color.set('#c59b63');wood.normalScale.set(.5,.5);wood.roughness=.76;darkWood.color.set('#bbb09b');
+  const steel=new T.MeshStandardMaterial({color:'#9fa9aa',metalness:.85,roughness:.3}),iron=new T.MeshStandardMaterial({color:'#263d38',metalness:.65,roughness:.48}),rubber=new T.MeshStandardMaterial({color:'#252c2a',roughness:.95});
+  const mat=(color,roughness=.7,metalness=0)=>new T.MeshStandardMaterial({color,roughness,metalness});
+  function box(w,h,d,m,x=0,y=0,z=0,parent=scene){let geo;const r=Math.min(w,h,d)*.11;if(r>.012&&Math.max(w,h,d)<10){const shape=new T.Shape(),a=w/2-r,b=h/2-r;shape.moveTo(-a,-b);shape.lineTo(a,-b);shape.lineTo(a,b);shape.lineTo(-a,b);shape.closePath();geo=new T.ExtrudeGeometry(shape,{depth:d-2*r,steps:1,bevelEnabled:true,bevelSize:r,bevelThickness:r,bevelSegments:2});geo.translate(0,0,-(d-2*r)/2);}else geo=new T.BoxGeometry(w,h,d);const o=new T.Mesh(geo,m);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;parent.add(o);return o;}
+  function cyl(r1,r2,h,m,x,y,z,parent=scene,segments=24){const o=new T.Mesh(new T.CylinderGeometry(r1,r2,h,segments),m);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;parent.add(o);return o;}
+  function group(x=0,y=0,z=0,parent=scene){const g=new T.Group();g.position.set(x,y,z);parent.add(g);return g;}
+  function label(text,w=1.8,h=.35,color='#e7e4d6',bg='#29483d',fontSize=35){const c=document.createElement('canvas');c.width=512;c.height=100;const cx=c.getContext('2d');cx.fillStyle=bg;cx.fillRect(0,0,512,100);cx.fillStyle=color;cx.font=`600 ${fontSize}px sans-serif`;cx.textAlign='center';cx.textBaseline='middle';cx.fillText(text,256,51);const tx=new T.CanvasTexture(c);tx.colorSpace=T.SRGBColorSpace;return new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map:tx}));}
+  function clearGroup(g){for(const c of [...g.children]){g.remove(c);c.traverse(o=>o.geometry?.dispose());}}
+  scene.add(new T.HemisphereLight('#fff1d2','#827364',2));const sun=new T.DirectionalLight('#fff2d6',2.7);sun.position.set(-5,12,4);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);Object.assign(sun.shadow.camera,{left:-8,right:8,top:8,bottom:-8,near:1,far:30});sun.shadow.normalBias=.02;sun.shadow.bias=-.00015;sun.shadow.radius=3;scene.add(sun);const fill=new T.DirectionalLight('#dae3e6',1.3);fill.position.set(6,7,-4);scene.add(fill);
+  // Architectural scene: window, shelving, stored timber, and a solid wood bench.
+  const room=detailModule.makeRoom({T,scene,box,cyl,group,mat,wood:benchWood,iron,label,base,texLoader});
+  const bench=group();box(8.7,.35,4.7,darkWood,0,3.25,0,bench);box(8.8,.18,4.8,benchWood,0,3.5,0,bench);for(const x of [-3.6,3.6])for(const z of [-1.65,1.65])box(.38,3.15,.38,darkWood,x,1.62,z,bench);box(7.5,.14,3.25,darkWood,0,.7,0,bench);for(let i=0;i<9;i++)for(const z of [-1.65,1.65])cyl(.045,.045,.01,iron,-3.3+i*.8,3.602,z,bench,12);
+  const tools={},interact=[],toolNames={tape:'Maßband · Haken greifen',pencil:'Bleistift',saw:'Handsäge · vor und zurück',sand:'Schleifklotz',clamp:'Schraubzwinge',drill:'Akkuschrauber',dowel:'Holzdübel',glue:'Holzleim',seat:'Gummihammer',angle:'Anschlagwinkel'};
+  function register(g,id){g.userData.pick=id;g.userData.name=toolNames[id];interact.push(g);tools[id]=g;return g;}
+  const tape=register(group(-2.6,3.68,1.33),'tape');box(.45,.32,.38,rubber,0,.16,0,tape);box(.4,.25,.32,mat('#cf9b42'),0,.18,0,tape);const tapeFace=label('5 m',.26,.12,'#273d30','#e6bb65');tapeFace.position.set(0,.18,.18);tape.add(tapeFace);
+  const tapeRibbon=box(.01,.012,.12,mat('#e8cd81'),-1.8,3.805,.63),hook=box(.025,.12,.19,steel,-1.8,3.8,.63);hook.userData.pick='tape-hook';hook.userData.name='Maßband-Haken';interact.push(hook);
+  const ruler=group(-1.8,3.815,.64);
+  const pencil=register(group(-1.25,3.68,1.38),'pencil');cyl(.035,.035,1.18,mat('#bb7633'),0,.04,0,pencil,6).rotation.z=Math.PI/2;cyl(0,.034,.15,wood,-.665,.04,0,pencil,6).rotation.z=Math.PI/2;cyl(.045,.045,.12,mat('#b77b74'),.65,.04,0,pencil,6).rotation.z=Math.PI/2;
+  const sand=register(group(.15,3.67,1.34),'sand');box(.55,.18,.36,wood,0,.13,0,sand);box(.57,.055,.38,mat('#9a8159'),0,.025,0,sand);
+  const clamp=register(group(-.9,3.66,-.05),'clamp');box(.12,.61,.18,steel,0,.23,0,clamp);box(.60,.036,.23,iron,.24,-.053,0,clamp);box(.6,.11,.24,iron,.24,.5,0,clamp);const clampRod=cyl(.038,.038,.5,steel,.47,.61,0,clamp),clampPad=cyl(.13,.13,.06,steel,.47,.34,0,clamp),clampGrip=cyl(.09,.09,.3,mat('#b26e39'),.47,.94,0,clamp);
+  const dowel=register(group(.8,3.68,1.38),'dowel');for(let i=0;i<3;i++)cyl(.055,.055,.4,wood,i*.16,0,0,dowel,12).rotation.x=Math.PI/2;
+  const glue=register(group(1.6,3.68,1.34),'glue');box(.3,.52,.25,mat('#e6e5d6'),0,.26,0,glue);cyl(.035,.1,.23,mat('#c6883f'),0,.63,0,glue);const gl=label('LEIM',.23,.14,'#335c42','#eeeada');gl.position.set(0,.3,.131);glue.add(gl);
+  const hammer=register(group(2.4,3.68,1.3),'seat');cyl(.055,.045,.8,wood,0,.07,0,hammer).rotation.z=Math.PI/2;cyl(.15,.15,.48,rubber,-.4,.13,0,hammer).rotation.x=Math.PI/2;
+  const angle=register(group(3.2,3.68,1.15),'angle');box(.1,.05,.8,steel,0,0,0,angle);box(.5,.09,.11,darkWood,.21,0,.4,angle);
+  const saw=register(group(-2.7,3.73,-1.25),'saw'),drill=register(group(3.15,3.66,-.25),'drill');box(.045,.37,1.8,steel,0,.25,0,saw);box(.12,.5,.45,darkWood,0,.25,-.9,saw);box(.3,.65,.22,mat('#a8b643'),0,.6,0,drill);box(.27,.2,.28,rubber,0,.15,0,drill);cyl(.025,.025,.3,steel,0,0,0,drill);
+  const homes={};Object.keys(tools).forEach(id=>homes[id]={p:tools[id].position.clone(),r:tools[id].rotation.clone()});
+  const assetWarnings=[];
+  async function loadTool(file,g,isDrill){try{const {scene:m}=await gltf.loadAsync(new URL('assets/'+file,base).href);clearGroup(g);m.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});if(isDrill){g.add(detailModule.calibrateDrill(T,m));g.add(details.bit);const activeP=g.position.clone(),activeR=g.rotation.clone();g.rotation.set(0,0,-Math.PI/2);g.position.set(3,4.4,-.25);g.position.y+=3.594-new T.Box3().setFromObject(g).min.y;homes.drill={p:g.position.clone(),r:g.rotation.clone()};if(game.step==='screw'){g.position.copy(activeP);g.rotation.copy(activeR);}}else{m.scale.setScalar(4);const b=new T.Box3().setFromObject(m),c=b.getCenter(new T.Vector3());m.position.sub(c);m.position.y+=.3;g.add(m);}g.visible=true;g.userData.originalModel=file;renderer.shadowMap.needsUpdate=true;return true;}catch(e){assetWarnings.push(file);console.warn('Lokales Werkzeugmodell nicht geladen:',file,e);return false;}}
+  const product=group(.25,3.89,.1);
+  const fixture=group(.25,3.59,.1);
+  box(1.86,.24,1.31,iron,0,.12,0,fixture);box(1.79,.035,1.26,rubber,0,.282,0,fixture);
+  for(const x of [-.83,.83])for(const z of [-.57,.57])cyl(.028,.028,.025,steel,x,.277,z,fixture,12);
+  fixture.visible=false;
+  const parts=[],ghosts=[],partHomes=[],screwTargets=[];
+  const ghostMat=new T.MeshStandardMaterial({color:'#d5b172',transparent:true,opacity:.2,depthWrite:false,roughness:.7});
+  function buildProduct(){clearGroup(product);parts.length=ghosts.length=partHomes.length=screwTargets.length=0;const stool=game.project==='stool',holder=game.project==='holder';
+   const specs=joinery(game.project).parts;
+   specs.forEach(([w,h,d,x,y,z],i)=>{const ghost=box(w,h,d,ghostMat,x,y,z,product);ghosts.push(ghost);const p=box(w,h,d,wood,0,0,0,product);p.position.set([-4.55,-4.6,-4.1,-4.15][i],h/2+.11,i===3?-3.7:-3.25);p.userData.pick='part'+i;p.userData.name=['Boden / Sitz','Linke Seite','Rechte Seite','Verbindung'][i];parts.push(p);partHomes.push(p.position.clone());});
+   joinery(game.project).screws.forEach((f,i)=>{const sg=group(...f.p,product);sg.userData.pick='screw'+i;sg.userData.name='Schraube '+(i+1);screwTargets.push(sg);});
+  }
+  let board,cutGuide,markLine,cutWaste,splinters;
+  function buildBoard(){if(board){scene.remove(board,cutGuide,markLine,cutWaste,splinters);[board,cutGuide,markLine,cutWaste].forEach(o=>o.geometry?.dispose());clearGroup(splinters);}board=box(3.6,.18,.85,wood,0,3.72,.15);cutWaste=box(1,.18,.85,wood,0,3.72,.15);cutWaste.visible=false;const cut=-1.8+game.target/25;cutGuide=new T.Line(new T.BufferGeometry().setFromPoints([new T.Vector3(cut,3.818,-.29),new T.Vector3(cut,3.818,.59)]),new T.LineDashedMaterial({color:'#e4e6cc',dashSize:.07,gapSize:.04}));cutGuide.computeLineDistances();scene.add(cutGuide);markLine=box(.019,.007,.85,mat('#4b4232'),cut,3.822,.15);markLine.scale.z=.001;splinters=group(cut,3.74,.15);for(let i=0;i<15;i++){const sp=box(.04,.04,.05+Math.random()*.07,wood,0,(Math.random()-.5)*.13,(Math.random()-.5)*.8,splinters);sp.rotation.x=Math.random();sp.rotation.z=Math.random();}splinters.visible=false;clamp.position.x=cut-.75;}
+  const dustCount=220,dust=new T.InstancedMesh(new T.BoxGeometry(.045,.018,.022),mat('#c6a06b'),dustCount),dustData=[],dummy=new T.Object3D();dust.instanceMatrix.setUsage(T.DynamicDrawUsage);dust.count=0;scene.add(dust);
+  function emitDust(x,z,fine=false,y=3.88){if(dustData.length>dustCount-5)return;for(let i=0;i<5;i++){const side=i%2?1:-1;dustData.push({x,y,z,vx:side*(fine?.3:.85+Math.random()*1.25),vy:.45+Math.random()*.95,vz:(Math.random()-.5)*1.3,life:.45+Math.random()*.55,s:fine?.17:.38+Math.random()*.95});}}
+  const chipLimit=144,chipsLive=[];
+  const chips=new T.InstancedMesh(new T.TetrahedronGeometry(.066,0),mat('#dfb47d',.88),chipLimit);
+  chips.instanceMatrix.setUsage(T.DynamicDrawUsage);chips.count=0;chips.frustumCulled=false;scene.add(chips);
+  function emitChips(x,y,z,quantity=10){
+   for(let i=0;i<quantity&&chipsLive.length<chipLimit;i++){
+    const side=i%2?1:-1;const hue=.075+Math.random()*.04;
+    const chip={x:x+(Math.random()-.5)*.032,y:y+.013,z:z+(Math.random()-.5)*.09,
+     vx:side*(1.15+Math.random()*2.2),vy:.68+Math.random()*1.34,vz:(Math.random()-.5)*1.6,
+     life:.64+Math.random()*.44,spin:(Math.random()-.5)*15,angle:Math.random()*6.28,size:.39+Math.random()*.89,aspect:.78+Math.random()*1.04,color:new T.Color().setHSL(hue,.47,.50+Math.random()*.20)};
+    chipsLive.push(chip);
+   }
+  }
+  function updateChips(dt){
+   for(let i=chipsLive.length-1;i>=0;i--){
+    const chip=chipsLive[i];
+    chip.life-=dt;
+    if(chip.life<=0||chip.y<3.30){chipsLive.splice(i,1);continue;}
+    const aboveBench=chip.y>3.595;
+    chip.vy-=dt*6.8;chip.x+=chip.vx*dt;chip.y+=chip.vy*dt;chip.z+=chip.vz*dt;
+    if(aboveBench&&chip.y<3.596&&Math.abs(chip.x)<4.4&&Math.abs(chip.z)<2.4){
+     chip.y=3.596;chip.vy*= -.22;chip.vx*=.43;chip.vz*=.43;chip.spin*=.3;
+    }
+    chip.angle+=dt*chip.spin;
+   }
+   for(let i=0;i<chipsLive.length;i++){
+    const chip=chipsLive[i],size=chip.size*Math.min(1,chip.life*5);
+    dummy.position.set(chip.x,chip.y,chip.z);dummy.scale.set(size*1.48*chip.aspect,size*.28,size*.76);
+    dummy.rotation.set(chip.angle,chip.angle*1.31,chip.angle*-.76);dummy.updateMatrix();
+    chips.setMatrixAt(i,dummy.matrix);chips.setColorAt(i,chip.color);
+   }
+   if(chips.count||chipsLive.length){
+    chips.count=chipsLive.length;chips.instanceMatrix.needsUpdate=true;
+    if(chips.instanceColor)chips.instanceColor.needsUpdate=true;
+   }
+  }
+  const printer=group(2.65,3.63,-1.1);box(1.8,.16,1.55,iron,0,.08,0,printer);box(1.3,.09,1.1,steel,0,.28,0,printer);for(const x of [-.78,.78]){box(.12,2.3,.14,iron,x,1.2,-.55,printer);cyl(.028,.028,2,steel,x*.8,1.2,-.51,printer);}box(1.75,.15,.18,iron,0,2.3,-.55,printer);
+  const rail=box(1.65,.09,.1,steel,0,.5,-.35,printer),head=group(0,.5,0,printer);box(.23,.25,.25,mat('#bb713e'),0,0,0,head);cyl(.015,.07,.15,steel,0,-.18,0,head);const spool=group(1.12,1.9,-.55,printer);spool.rotation.z=Math.PI/2;
+  for(const y of [-.135,.135])cyl(.30,.30,.035,rubber,0,y,0,spool,48);
+  cyl(.075,.075,.36,steel,0,0,0,spool);
+  const filament=cyl(.248,.248,.232,mat('#c88e56',.63),0,0,0,spool,48);
+  const filamentRings=[];for(let i=0;i<17;i++){const ring=new T.Mesh(new T.TorusGeometry(.248,.003,6,48),filament.material);ring.rotation.x=Math.PI/2;ring.position.y=(i-8)*.013;spool.add(ring);filamentRings.push(ring);}
+  box(.29,.12,.17,iron,.91,1.9,-.55,printer);
+  const feedGuide=group(.64,2.38,-.54,printer);cyl(.038,.038,.105,steel,0,0,0,feedGuide);
+  const printClip=new T.Plane(new T.Vector3(0,-1,0),3.94),printedHolder=group(0,.34,0,printer);
+  const printBase=printer.position.y+.34;
+  let printMat,accentMat,schoolGeometry,schoolTexture,printHeight=.85,activeFilament='';
 
-// ===== WERKSTATT MODUL – KONSOLIDIERTE SPIELLOGIK =====
-(function () {
-  'use strict';
+  function printInstruction(){
+   $('#ws3Instruction').textContent=game.config.model==='school'
+    ?'Das Schulschild wird in Originalfarben gedruckt. Wähle Material und Schichthöhe.'
+    :core.STEPS[game.index][3];
+  }
+  function makePrint(){
+   clearGroup(printedHolder);printMat?.dispose();accentMat?.dispose();
+   const {model,material,color,accentColor}=game.config,school=model==='school',signModel=model==='aid';
+   const finish={roughness:material==='TPU'?.94:.82,clippingPlanes:[printClip],clipShadows:true};
+   printMat=new T.MeshStandardMaterial(finish);
+   $('#ws15SchoolPreview').hidden=!school;
+   root.querySelectorAll('[data-filament-color]').forEach(label=>label.hidden=school);
+   if(game.step==='print')printInstruction();
+   $('#ws17BaseLabel').textContent=signModel?'Plattenfarbe':'Grundfarbe';
+   $('#ws17AccentLabel').textContent=signModel?'Motivfarbe':'Akzentfarbe';
+   const design=group(0,0,0,printedHolder);
+   if(school&&schoolGeometry){
+    printMat.color.set(detailModule.SCHOOL_SIGN_PALETTE[0]);
+    schoolTexture??=detailModule.schoolSignTexture(T);
+    accentMat=new T.MeshStandardMaterial({...finish,map:schoolTexture});
+    const sign=new T.Mesh(schoolGeometry.clone(),[printMat,accentMat]);
+    sign.name='Quinoa-Schulschild';sign.castShadow=true;sign.receiveShadow=true;design.add(sign);
+   }else{
+    printMat.color.set(color).multiplyScalar(.78);
+    accentMat=new T.MeshStandardMaterial({...finish,color:new T.Color(accentColor).multiplyScalar(.71)});
+    buildPrintModel(T,design,{base:printMat,accent:accentMat},school?'tag':model,box,cyl);
+   }
 
-  // Verhindert doppelte Initialisierung bei mehrfacher Einbindung.
-  if (window.__werkstattGameInstalled) return;
-  window.__werkstattGameInstalled = true;
-
-  const $ = id => document.getElementById(id);
-  const root = () => $('workshopOverlay');
-  const all = selector => [...(root()?.querySelectorAll(selector) || [])];
-  const find = selector => root()?.querySelector(selector) || null;
-
-  const timers = new Set();
-  const intervals = new Set();
-  const cancelInteractions = new Set();
-
-  let initialized = false;
-  let activeWorkshopHand = null;
-  let statusTimer = null;
-  let hintTimer = null;
-  let guideKey = '';
-  let quizBusy = false;
-  let priorOverflow = '';
-  let opener = null;
-  let printJob = null;
-  let screwJob = null;
-  let tapeJob = null;
-
-  const bitHomes = new Map();
-
-  const createState = () => ({
-    goggles: false,
-    ears: false,
-    project: null,
-    done: {
-      wood: false,
-      screw: false,
-      print: false,
-      assemble: false
-    },
-    cutLength: 0,
-    tapeReady: false,
-    tapeRetracted: false,
-    ruler: false,
-    rulerParked: false,
-    pencilParked: false,
-    markCount: 0,
-    sawStopReady: false,
-    stopGuideX: 0,
-    stopAside: false,
-    sawOn: false,
-    boardAligned: false,
-    cut: 0,
-    wasteStored: false,
-    sandCount: 0,
-    bit: null,
-    screws: 0,
-    currentScrewAngle: 0,
-    model: null,
-    color: null,
-    material: null,
-    quality: null,
-    printing: false,
-    printReady: false,
-    placed: 0,
-    montageStep: 0,
-    dowels: 0,
-    hammerHits: 0,
-    puzzleFinished: false,
-    quiz: 0
+   const bounds=new T.Box3().setFromObject(design),size=bounds.getSize(new T.Vector3());
+   const origin=printedHolder.getWorldPosition(new T.Vector3()),center=bounds.getCenter(new T.Vector3());
+   const scale=school?1:Math.min(1.25,1.08/size.x,.93/size.z,.99/size.y);
+   design.scale.setScalar(scale);
+   design.position.set(-(center.x-origin.x)*scale,-(bounds.min.y-origin.y)*scale,-(center.z-origin.z)*scale);
+   printedHolder.userData.printSize=size.multiplyScalar(scale);
+   printHeight=printedHolder.userData.printSize.y;
+   activeFilament=school?detailModule.SCHOOL_SIGN_PALETTE[0]:color;
+   printedHolder.visible=false;
+  }
+  const seam=box(1.5,.012,.025,mat('#efdfaf'),.25,3.85,-.37),checkAngle=group(.25,3.85,.1);seam.visible=false;box(.9,.035,.07,steel,0,0,0,checkAngle);box(.07,.035,.8,steel,-.42,0,.37,checkAngle);checkAngle.visible=false;
+  buildBoard();buildProduct();makePrint();
+  scene.remove(dowel,seam,checkAngle);interact.splice(interact.indexOf(dowel),1);delete tools.dowel;clearGroup(ruler);
+  const details=detailModule.buildDetails({T,scene,tools,game,box,cyl,group,mat,wood,steel,iron,rubber,label,clearGroup,product,register,gltf,base,renderer});details.rebuildFasteners(screwTargets);Object.assign(homes,details.homes);tapeRibbon.material.map=details.bandMap;
+  const machineUI=document.createElement('div');machineUI.className='ws3-machine-ui';machineUI.hidden=true;machineUI.innerHTML='<button class="ws3-btn" data-action="saw-mode">Werkzeug: Kappsäge</button><button class="ws3-btn" data-action="saw-power">Maschine EIN</button>';view.append(machineUI);
+  const screenCanvas=document.createElement('canvas');screenCanvas.width=512;screenCanvas.height=256;const screenContext=screenCanvas.getContext('2d'),screenMap=new T.CanvasTexture(screenCanvas);screenMap.colorSpace=T.SRGBColorSpace;screenMap.minFilter=T.LinearFilter;
+  const lcdPanel=group(.40,.31,.73,printer);lcdPanel.rotation.x=-.44;
+  box(.63,.27,.25,iron,.45,.17,.62,printer);
+  box(1.48,.78,.15,rubber,0,0,0,lcdPanel);
+  const lcd=new T.Mesh(new T.PlaneGeometry(1.34,.665),new T.MeshBasicMaterial({map:screenMap}));
+  lcd.position.z=.081;lcdPanel.add(lcd);
+  printedHolder.userData.pick='printed-part';printedHolder.userData.name='Druckteil entnehmen';const printerPause=group(.64,.15,.78,printer);cyl(.075,.075,.05,mat('#c49651'),0,0,0,printerPause).rotation.x=Math.PI/2;printerPause.userData.pick='printer-pause';printerPause.userData.name='Druck pausieren / fortsetzen';interact.push(printerPause);
+  function printTime(seconds,round=Math.ceil){
+   const t=Math.max(0,round(seconds));
+   return `${Math.floor(t/60)}:${String(t%60).padStart(2,'0')}`;
+  }
+  function updatePrinterDisplay(){
+   const progress=game.printed?1:game.printing?game.progress:0;
+   const pct=Math.round(progress*100),phase=game.paused?'PAUSE':{idle:'BEREIT',heat:'HEIZT AUF',layers:'DRUCKT',cool:'KÜHLT AB',ready:'ENTNAHME'}[game.printPhase];
+   const ctx=screenContext;
+   ctx.fillStyle='#10231e';ctx.fillRect(0,0,512,256);
+   ctx.fillStyle='#b9eed1';ctx.font='bold 32px monospace';ctx.fillText(phase,20,43);
+   ctx.fillStyle='#fff9dc';ctx.font='bold 49px monospace';ctx.textAlign='right';ctx.fillText(pct+'%',492,46);ctx.textAlign='left';
+   ctx.fillStyle='#547869';ctx.fillRect(20,62,472,11);ctx.fillStyle='#e7d588';ctx.fillRect(20,62,472*progress,11);
+   ctx.fillStyle='#e1ecdd';ctx.font='bold 25px monospace';
+   ctx.fillText('ZEIT '+printTime(game.printElapsed,Math.floor)+'   REST '+printTime(game.printRemaining),20,105);
+   ctx.fillText(`DÜSE ${Math.round(game.nozzle)}°    BETT ${Math.round(game.bed)}°`,20,136);
+   ctx.fillStyle='#426258';ctx.fillRect(20,151,472,1);
+   const {model,material,quality,color,accentColor}=game.config;
+   const layers={draft:'0,28',normal:'0,20',fine:'0,12'};
+   ctx.fillStyle='#fff9dc';ctx.font='bold 31px sans-serif';ctx.fillText(core.MODELS[model],20,188,472);
+   ctx.font='bold 24px monospace';
+   ctx.fillText(`${material} · ${layers[quality]} mm`,20,228);
+   if(model==='school'){
+    detailModule.SCHOOL_SIGN_PALETTE.forEach((value,i)=>{
+     ctx.fillStyle=value;ctx.fillRect(306+i*34,204,25,24);
+    });
+    ctx.fillStyle='#e1ecdd';ctx.font='bold 14px monospace';ctx.fillText('ORIGINALFARBEN',306,247);
+   }else for(const [x,filamentColor] of [[306,color],[406,accentColor]]){
+    ctx.fillStyle='#d2e7dc';ctx.fillRect(x,204,23,23);
+    ctx.fillStyle=filamentColor;ctx.fillRect(x+2,206,19,19);
+    ctx.fillStyle='#e1ecdd';ctx.font='bold 14px monospace';ctx.fillText(filamentColor.toUpperCase(),x,245);
+   }
+   screenMap.needsUpdate=true;
+  }
+  let printSlices=null,printStrands=null,lastScreen=-1,completionAt=-1,lastUi=-1;const jobs={};
+  function ensureModels(step){
+   if(step==='measure'){jobs.tape??=details.load('tape');jobs.saw??=loadTool('handsaw.glb',saw,false);}
+  }
+  async function loadOriginalTools(){
+   const hammer=()=>details.load('hammer'),driver=()=>loadTool('drill.glb',drill,true);
+   const models=await Promise.all([hammer(),driver()]);
+   const ready=await Promise.all([models[0]||hammer(),models[1]||driver()]);
+   if(!ready.every(Boolean))throw new Error('Die Originalmodelle für Hammer und Akkuschrauber konnten nicht geladen werden.');
+   tools.seat.userData.originalModel='hammer.glb';
+  }
+  function preparePrint(){
+   if(printStrands){scene.remove(printStrands);printStrands.geometry.dispose();printStrands.material.dispose();}
+   printSlices=detailModule.slicePreview(T,printedHolder,60);
+   const vertices=[],colors=[],{model,color,accentColor}=game.config;
+   const palette=new Map();
+   for(const path of printSlices.paths){
+    const {a,b,filament}=path;
+    vertices.push(...a.toArray(),...b.toArray());
+    if(model==='school'){
+     const index=detailModule.schoolSignColorIndex((a.x+b.x)/2-printer.position.x,a.y-printBase,(a.z+b.z)/2-printer.position.z);
+     path.color=detailModule.SCHOOL_SIGN_PALETTE[index];
+    }else path.color=filament==='accent'?accentColor:color;
+    if(!palette.has(path.color))palette.set(path.color,new T.Color(path.color));
+    const shade=palette.get(path.color);
+    colors.push(shade.r,shade.g,shade.b,shade.r,shade.g,shade.b);
+   }
+   const geometry=new T.BufferGeometry();
+   geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+   geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));geometry.setDrawRange(0,0);
+   printStrands=new T.LineSegments(geometry,new T.LineBasicMaterial({vertexColors:true}));scene.add(printStrands);
+  }
+  let yaw=.12,pitch=.76,radius=10.4,cameraTarget=new T.Vector3(0,3.65,.1),cameraGoal=cameraTarget.clone(),viewYaw=yaw,viewPitch=pitch,viewRadius=radius;
+  function selectCameraView(view){root.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===view)));}
+  function focusSaw(){
+   selectCameraView('work');const hand=game.step==='saw'&&game.sawMode==='hand';
+   yaw=hand?.75:.34;pitch=hand?.61:.68;radius=hand?9.0:9.7;cameraGoal.set(hand?-1.35:-1.85,4,.13);
+  }
+  function cameraPreset(v){selectCameraView(v);yaw=v==='room'?.045:v==='top'?0:.12;pitch=v==='top'?1.46:v==='room'?.34:.76;radius=v==='room'?19.4:v==='top'?10:10.4;cameraGoal.set(v==='room'?.6:game.step==='print'?1.9:0,v==='room'?4.8:3.65,v==='room'?-1.5:.1);}
+  function focusTool(id,returning){
+   const p=homes[id]?.p;if(!p)return;
+   if(returning&&(id==='sand'||id==='glue')){
+    selectCameraView('work');yaw=-.22;pitch=.68;radius=9.3;
+    cameraGoal.set(id==='sand'?-2.4:-1.85,3.98,id==='sand'?.12:-.45);return;
+   }
+   if(returning)selectCameraView('work');
+   yaw=returning?-.13:.09;pitch=returning?.52:.32;radius=returning?10.3:6.25;
+   cameraGoal.set(p.x,returning?4.38:p.y,returning?-2.25:-4.7);
+  }
+  function cameraMove(dt){cameraTarget.lerp(cameraGoal,Math.min(1,dt*7));const blend=Math.min(1,dt*9);viewYaw+=Math.atan2(Math.sin(yaw-viewYaw),Math.cos(yaw-viewYaw))*blend;viewPitch=T.MathUtils.lerp(viewPitch,pitch,blend);viewRadius=T.MathUtils.lerp(viewRadius,radius,blend);const p=detailModule.orbitPosition(cameraTarget,viewYaw,viewPitch,viewRadius,details.roomBounds);camera.position.set(p.x,p.y,p.z);camera.lookAt(cameraTarget);camera.updateMatrixWorld();}
+  function resize(){const r=view.getBoundingClientRect();if(r.width<2||r.height<2)return;renderer.setSize(r.width,r.height,false);camera.aspect=r.width/r.height;camera.zoom=Math.min(1.6,Math.max(.7,camera.aspect/1.45));camera.updateProjectionMatrix();}
+  const ro=new ResizeObserver(resize);ro.observe(view);
+  let drag=null,assist=false,held=false,assistClock=0,lastStep='',lastPercent=-1,lastReadout='',time=0,lastTime=0,raf=0,interaction=null;
+  function ancestorVisible(o){let last=null;for(;o;o=o.parent){if(!o.visible)return false;last=o;}return last===scene;}
+  function hit(e){const r=renderer.domElement.getBoundingClientRect();pointer.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(pointer,camera);const hits=ray.intersectObjects([...interact,...parts,...screwTargets,...details.pickables,printedHolder].filter(ancestorVisible),true);for(const h of hits){let o=h.object;while(o&&!o.userData.pick)o=o.parent;if(o&&ancestorVisible(o))return {id:o.userData.pick,object:o};}return null;}
+  function point(e,y=3.82){hit(e);plane.constant=-y;return ray.ray.intersectPlane(plane,new T.Vector3());}
+  function stop(){interaction?.cancel();if(drag?.preview)scene.remove(drag.preview);drag=null;assist=false;held=false;game.arm=0;}
+  function isPlayable(){return visible&&game.started&&modal.hidden;}
+  function nearest(p,targets,max=.23){let slot=-1,best=max;targets.forEach((s,i)=>{const w=s.getWorldPosition(new T.Vector3()),d=Math.hypot(w.x-p.x,w.z-p.z);if(d<best){best=d;slot=i;}});return slot;}
+  function driverAt(i){drill.position.copy(screwTargets[i].getWorldPosition(new T.Vector3()));drill.position.y+=.022;drill.rotation.set(0,0,0);}
+  function pointerDown(e){if(interaction){interaction.down(e);return;}if(!isPlayable())return;e.preventDefault();renderer.domElement.focus();const h=hit(e),p=point(e);if(h?.id==='saw-power'||h?.id==='saw-off'){if(h.id==='saw-off')game.power=false;else game.toggleSaw();return;}if(h?.id==='printer-pause'){if(game.printing)game.paused=!game.paused;return;}
+   drag={id:h?.id||'camera',object:h?.object,startX:e.clientX,startY:e.clientY,last:p?.clone(),point:p?.clone(),offset:new T.Vector3(),slot:-1,headY:5.1};
+   if(h?.id.startsWith('part'))drag.offset.copy(h.object.getWorldPosition(new T.Vector3())).sub(p||new T.Vector3());
+   if(h?.id.startsWith('screw')){drag.slot=Number(h.id.slice(5));drag.id='drill';driverAt(drag.slot);}else if(h?.id==='drill'&&game.step==='screw')drag.slot=nearest(drill.position,screwTargets);
+   if(h?.id.startsWith('nail')&&h.id!=='nails'&&game.step==='seat'){drag.id='seat';drag.slot=Number(h.id.slice(4));const w=details.nails[drag.slot].getWorldPosition(new T.Vector3());drag.headY=w.y+.65;hammer.position.copy(w);hammer.position.y=drag.headY;hammer.rotation.set(0,0,0);}
+   if(h?.id==='nails'&&game.step==='nails'){drag.slot=game.nails.findIndex(x=>!x);if(drag.slot>=0){drag.preview=details.nails[drag.slot].clone();drag.preview.visible=true;scene.add(drag.preview);}}
+   held=true;renderer.domElement.setPointerCapture(e.pointerId);
+  }
+  function pointerMove(e){if(interaction){interaction.move(e);return;}if(!isPlayable())return;if(!drag){const h=hit(e);$('#ws3Tip').textContent=h?.object.userData.name||'Werkzeug greifen · Mausrad schiebt näher / weiter';return;}const dx=e.clientX-drag.startX,dy=e.clientY-drag.startY;drag.startX=e.clientX;drag.startY=e.clientY;
+   if(drag.id==='camera'){yaw-=dx*.006;pitch=T.MathUtils.clamp(pitch+dy*.004,.28,1.49);return;}
+   const y=drag.id.startsWith('gear-')?4.38:drag.id==='drill'?screwTargets[0].getWorldPosition(new T.Vector3()).y:drag.id==='nails'||drag.id==='seat'?details.nails[0].getWorldPosition(new T.Vector3()).y:3.82,p=point(e,y);if(!p)return;const distance=drag.last?Math.min(.7,Math.abs(p.z-drag.last.z)):0;drag.last=p.clone();drag.point=p.clone();
+   if(drag.id==='gear-glasses'||drag.id==='gear-ears'){const local=details.safety.worldToLocal(p.clone());(drag.id==='gear-glasses'?details.glasses:details.ears).position.copy(local);return;}
+   if(!game.started)return;
+   if(drag.id==='tape'&&game.step==='measure')game.measure((p.x+1.8)*25);
+   if(drag.id==='ruler'&&game.step==='mark'){details.ruler.rotation.set(0,0,0);details.ruler.position.set(p.x,3.818,.15);if(game.alignRuler(p.x+.1)){details.ruler.position.x=-1.9+game.target/25;}}
+   if(drag.id==='pencil'&&game.step==='mark'){const cut=-1.8+game.target/25,x=game.rulerAligned&&Math.abs(p.x-cut)<.08?cut:p.x;pencil.rotation.set(0,0,-.3);pencil.position.set(x,3.812,p.z);game.motion('pencil',x,p.z-.15,distance);}
+   if(drag.id==='saw'&&game.step==='saw'&&game.sawMode==='hand'){saw.position.set(p.x,3.82,p.z);saw.rotation.set(0,0,0);game.motion('saw',p.x,p.z-.15,distance);emitDust(p.x,p.z);}
+   if(drag.id==='power-arm'&&game.step==='saw')game.arm=T.MathUtils.clamp(game.arm+dy*.008,0,1);
+   if(drag.id==='sand'&&game.step==='sand'){const cut=-1.8+game.target/25;sand.position.set(Math.abs(p.x-cut)<.22?cut-.0075:p.x,3.72,p.z);sand.rotation.set(0,0,-Math.PI/2);sand.scale.set(.35,1,1.4);const before=game.progress;game.motion('sand',p.x,p.z-.15,distance);if(game.progress>before)emitDust(p.x,p.z,true);}
+   if(drag.id==='glue'&&game.step==='glue'){tools.glue.rotation.set(0,0,0);tools.glue.position.set(p.x,3.792,p.z);}
+   if(drag.id==='nails'&&drag.preview){drag.preview.position.copy(p);drag.preview.position.y+=.2;}
+   if(drag.id==='seat'&&game.step==='seat'){if(drag.slot<0)drag.slot=nearest(p,details.nails,.3);if(drag.slot>=0){const w=details.nails[drag.slot].getWorldPosition(new T.Vector3()),old=drag.headY;drag.headY=T.MathUtils.clamp(old-dy*.014,w.y-.05,w.y+1);hammer.position.set(w.x,drag.headY,w.z);hammer.rotation.set(0,0,0);if(drag.headY<=w.y+.025&&old>w.y+.025)game.strike(drag.slot,Math.max(.7,dy*.3),0);}}
+   if(drag.id==='angle'&&game.step==='angle')tools.angle.position.set(p.x,3.8,p.z);
+   if(drag.id.startsWith('part')&&game.step==='assemble'){const i=Number(drag.id.slice(4));if(!game.parts[i]){const goal=p.clone().add(drag.offset);product.worldToLocal(goal);parts[i].position.set(T.MathUtils.clamp(goal.x,-5,3.8),ghosts[i].position.y,T.MathUtils.clamp(goal.z,-3.9,1.8));}}
+   if(drag.id==='drill'&&game.step==='screw'){drag.slot=nearest(p,screwTargets,.16);if(drag.slot>=0)driverAt(drag.slot);else drill.position.copy(p);}
+   if(drag.id==='printed-part'&&game.step==='attach'){printedHolder.position.copy(printer.worldToLocal(p.clone()));}
+  }
+  function pointerUp(e){if(interaction){interaction.up(e);renderer.shadowMap.needsUpdate=true;return;}if(drag?.id.startsWith('gear-')&&drag.point&&Math.hypot(drag.point.x,drag.point.z+.4)<.65){details.wear(drag.id);gearUI();}
+   if(drag?.id==='nails'&&drag.point){const i=nearest(drag.point,details.nails,.2);if(i>=0)game.placeNail(i,0);}
+   if(drag?.id.startsWith('part')&&game.step==='assemble'){const i=Number(drag.id.slice(4));if(game.placePart(i,parts[i].position.distanceTo(ghosts[i].position)))parts[i].position.copy(ghosts[i].position);else if(!game.parts[i])parts[i].position.copy(partHomes[i]);}
+   if(drag?.id==='printed-part'&&game.step==='attach'&&drag.point&&Math.hypot(drag.point.x-.25,drag.point.z-.1)<.7)next();stop();}
+  renderer.domElement.addEventListener('pointerdown',pointerDown);renderer.domElement.addEventListener('pointermove',pointerMove);renderer.domElement.addEventListener('pointerup',pointerUp);renderer.domElement.addEventListener('pointercancel',stop);renderer.domElement.addEventListener('lostpointercapture',stop);renderer.domElement.addEventListener('wheel',e=>{if(!isPlayable())return;if(interaction?.wheel(e))return;e.preventDefault();radius=T.MathUtils.clamp(radius+e.deltaY*.008,6.5,21);},{passive:false});
+  function stepVisuals(){renderer.shadowMap.needsUpdate=true;completionAt=-1;const s=game.step,i=game.index;board.visible=i<=4;if(s!=='sand')board.scale.setScalar(1);cutGuide.visible=s==='mark';markLine.visible=false;cutWaste.visible=s==='sand';splinters.visible=false;tapeRibbon.visible=hook.visible=false;ruler.visible=false;clamp.visible=['clamp','saw','sand'].includes(s);product.visible=i>=5;fixture.visible=i>=5;
+   parts.forEach((p,j)=>{p.visible=i>=5;p.position.copy(game.parts[j]?ghosts[j].position:partHomes[j]);});ghosts.forEach((g,j)=>g.visible=s==='assemble'&&!game.parts[j]);screwTargets.forEach((t,j)=>t.visible=!!game.screwPlaced[j]);room.stock.forEach(p=>p.visible=i<5);seam.visible=checkAngle.visible=false;
+   for(const id of ['pencil','saw','sand','drill','glue','seat','angle']){if(game.toolsOut.has(id))continue;tools[id].position.copy(homes[id].p);tools[id].rotation.copy(homes[id].r);tools[id].scale.setScalar(1);}
+   if(s==='measure'&&!interaction)tools.tape.position.set(-2.04,3.59,.63);
+   details.ruler.visible=['measure','mark'].includes(s);machineUI.hidden=s!=='saw';if(game.started)ensureModels(s);
+   if(s==='print'||s==='attach'){
+    yaw=.21;pitch=printedHolder.userData.printSize.y<.30?.70:.47;
+    radius=s==='attach'?7.9:5.2;cameraGoal.set(s==='attach'?1.45:2.65,4.62,-.51);
+   }
+   else if(s==='done'){
+    const height=printedHolder.userData.printSize.y*printedHolder.scale.y,flat=height<.30;
+    selectCameraView('work');yaw=flat?.08:.36;
+    pitch=game.project==='stool'?(flat?.94:.68):flat?1.13:.92;
+    radius=flat?3.45:3.85;cameraGoal.copy(interaction.attachmentGoal());cameraGoal.y+=height*.46;
+   }
+   else if(s==='seat'||s==='screw'||s==='angle')focusTool(s==='seat'?'seat':s==='angle'?'angle':'drill',false);
+   else if(s==='assemble'){yaw=-.46;pitch=.68;radius=11;cameraGoal.set(-2.3,4,.1);}
+   else if(s==='saw'&&game.sawMode==='hand'&&!game.toolsOut.has('saw'))focusTool('saw',false);
+   else if(s==='clamp'||s==='saw')focusSaw();
+   else if(s==='sand'||s==='glue'||i<2){yaw=s==='angle'?-.45:s==='glue'?-.26:.12;pitch=s==='angle'?.66:.83;radius=s==='glue'?8:s==='angle'?9.5:9.3;cameraGoal.set(i<2?-1.35:s==='sand'?-2.1:s==='angle'?.08:-.3,s==='angle'?4.3:3.88,s==='sand'?.85:.1);}
+  }
+  function sync(){const step=core.STEPS[game.index];if(lastStep!==game.step){lastStep=game.step;stop();stepVisuals();saveCheckpoint();$('#ws3Title').textContent=step[2];$('#ws3Instruction').textContent=game.step==='saw'&&game.sawMode==='hand'?'Sägeblatt an der Schnittlinie vor und zurück bewegen. Danach zuerst die Handsäge zurücklegen, dann die Zwinge lösen und das Restholz ablegen.':step[3];if(game.step==='print')printInstruction();$('#ws3StepCount').textContent=game.step==='done'?'PROJEKT ABGESCHLOSSEN':`SCHRITT ${game.index+1} / ${core.STEPS.length-1} · ${step[1].toUpperCase()}`;$('#ws3SceneTitle').textContent=game.step==='print'?'Der 3D-Drucker':'Die Werkbank';$('#ws3Print').hidden=game.step!=='print';
+    const assistSteps=['measure','mark','clamp','saw','sand','assemble','nails','screws','glue','seat','angle','screw'];$('#ws3Assist').hidden=!assistSteps.includes(game.step);$('#ws3AssistNote').hidden=!assistSteps.includes(game.step);$('#ws3Assist').textContent=step[4];$('#ws3Next').hidden=!['print','done'].includes(game.step);$('#ws3Next').textContent=game.step==='print'?'Druck starten':'Sicherheitsquiz';
+    root.querySelectorAll('[data-station]').forEach((li,i)=>{const current=Math.min(4,stations.indexOf(step[1]));li.classList.toggle('active',i===current);li.classList.toggle('finished',i<current||game.step==='done');});resize();}
+   if(game.printed){
+    for(const material of [printMat,accentMat]){
+     if(material?.clippingPlanes?.length){material.clippingPlanes=[];renderer.shadowMap.needsUpdate=true;}
+    }
+   }
+   $('#ws16PrintAgain').hidden=!game.printed||!printerSteps.has(game.step);
+   if(printerSteps.has(game.step)&&game.printing&&performance.now()-saveTime>=1000)saveCheckpoint();
+   if(game.step==='print'&&game.printed&&!savedWorkshop?.printed)saveCheckpoint();
+   const pct=Math.round(game.progress*100);if(pct!==lastPercent){lastPercent=pct;$('.ws3-progress>i').style.width=pct+'%';$('.ws3-progress').setAttribute('aria-valuenow',String(pct));}
+   $('#ws3Next').disabled=game.step==='print'?game.printing:game.step==='attach'||game.step==='done'?false:game.progress<1;
+   if(game.step==='print'){$('#ws3Next').textContent=game.printing?'Druck läuft …':game.printed?'Bauteil entnehmen':'Druck starten';$('#ws3Print').querySelectorAll('input,select').forEach(el=>el.disabled=game.printing||game.printed);}
+   machineUI.querySelector('[data-action="saw-mode"]').textContent=game.sawMode==='power'?'Werkzeug: Kappsäge':'Werkzeug: Handsäge';machineUI.querySelector('[data-action="saw-power"]').hidden=game.sawMode!=='power';machineUI.querySelector('[data-action="saw-power"]').textContent=game.power?'○ Ausschalten':'I Einschalten';
+   let readout=game.step==='measure'?`Istmaß ${game.measured.toFixed(1)} cm · Sollmaß ${game.target} cm`:game.step==='mark'?game.rulerAligned?'Lineal liegt an · Bleistiftspitze führen':'Stahllineal aus dem Becher nehmen':game.step==='assemble'?`${game.parts.filter(Boolean).length} / 4 Teile eingesetzt`:game.step==='nails'?`${game.nails.filter(Boolean).length} / 3 Nägel angesetzt`:game.step==='seat'?`${game.nailDepth.filter(x=>x>=1).length} / 3 Nagelköpfe bündig`:game.step==='screw'?`${game.screws.filter(x=>x>=1).length} / 3 Schraubenköpfe bündig`:game.step==='print'?`${game.config.material} · ${game.paused?'pausiert':{idle:'bereit',heat:'Aufheizen',layers:'Schichtaufbau',cool:'Abkühlen',ready:'Entnahme bereit'}[game.printPhase]} · ${pct}% · Laufzeit ${printTime(game.printElapsed,Math.floor)} · Rest ${printTime(game.printRemaining)}`:game.step==='angle'?game.progress>=1?'90,0° · Anschlag liegt bündig':'Anschlagwinkel an der Ecke ausrichten':game.step==='done'?'Werkstück fertig.':game.step==='saw'&&game.progress>=1?game.sawMode==='hand'?'Schnitt fertig · Handsäge und Holz abräumen':'Schnitt fertig · Griff loslassen und Maschine ausschalten':game.progress>=1?'Arbeitsschritt abgeschlossen.':`${pct}% · ${game.step==='saw'?game.sawMode==='hand'?'Säge entlang der Schnittlinie führen':'Holz gesichert · Schutz bleibt geschlossen':game.step==='glue'?'Weißleim: frisch glänzend, später transluzenter · Zeitraffer':game.step==='sand'?'Die ganze Schnittkante bearbeiten':'Werkzeug greifen und führen'}`;
+   if(readout!==lastReadout){lastReadout=readout;$('#ws3Readout').textContent=readout;}$('#ws3Measure').textContent=`${core.PROJECTS[game.project].name} · Sollmaß ${game.target} cm`;
+  }
+  function guided(dt){if(interaction?.guide(dt))return;assistClock+=dt;const s=game.step,cut=-1.8+game.target/25,z=.15+Math.sin(assistClock*6)*.43;
+   if(s==='measure')game.measure(Math.min(game.target,game.measured+dt*game.target/2));
+   if(s==='mark'){details.ruler.position.set(cut-.1,3.818,.15);details.ruler.rotation.set(0,0,0);game.alignRuler(cut);pencil.position.set(cut,3.812,z);pencil.rotation.set(0,0,-.3);game.motion('pencil',cut,z-.15,dt*2);}
+   if(s==='saw'&&game.sawMode==='power'){if(game.power&&game.progress<1)game.arm=Math.min(1,game.arm+dt*.75);else game.arm=Math.max(0,game.arm-dt*3);}
+   if((s==='saw'&&game.sawMode==='hand')||s==='sand'){const tool=s==='saw'?saw:sand;tool.position.set(s==='sand'?cut-.0075:cut,s==='sand'?3.72:3.82,z);tool.rotation.set(0,0,s==='sand'?-Math.PI/2:0);if(s==='sand')tool.scale.set(.35,1,1.4);game.motion(s==='saw'?'saw':'sand',cut,z-.15,dt*2);if(Math.random()<.35)emitDust(cut,z,s==='sand');}
+   if(s==='glue'){const p=details.gluePoint(Math.min(.999,(assistClock*.14)%1));tools.glue.position.copy(p);tools.glue.rotation.set(0,0,0);details.applyGlue(p,dt);}
+   if(s==='assemble'){const j=game.parts.findIndex(p=>!p);if(j>=0){parts[j].position.lerp(ghosts[j].position,dt*3);if(parts[j].position.distanceTo(ghosts[j].position)<.05)game.placePart(j,0);}}
+   if(s==='nails'){const j=game.nails.findIndex(x=>!x);if(j>=0&&assistClock>.65){game.placeNail(j,0);assistClock=0;}}
+   if(s==='seat'){const j=game.nailDepth.findIndex(x=>x<1);if(j>=0){const w=details.nails[j].getWorldPosition(new T.Vector3()),phase=assistClock%.85,t=Math.max(0,phase-.23),height=phase<.23?.75*phase/.23:Math.max(0,.75-10*t*t),previous=hammer.userData.previousHeight||0;hammer.position.set(w.x,w.y+height,w.z);hammer.rotation.set(0,0,0);if(height===0&&previous>0)game.strike(j,20*t,0);hammer.userData.previousHeight=height;}}
+   if(s==='angle'){tools.angle.position.lerp(angleGoal(),dt*4);tools.angle.rotation.set(0,0,0);game.checkAngle(tools.angle.position.distanceTo(angleGoal()),0,dt);}
+   if(s==='screw'){const j=game.screws.findIndex(p=>p<1);if(j>=0){driverAt(j);game.hold(dt,'drill',j);}}
+   if(s==='clamp')game.hold(dt,s);
+  }
+  function angleGoal(){const depth=game.project==='holder'?.75:game.project==='stool'?1.2:.9;return new T.Vector3(.25-game.target/50+.07,3.8,.1+depth/2-.07-.48);}
+  function next(){if(game.step==='print'){if(game.printed)game.next();else if(game.startPrint()){preparePrint();saveCheckpoint();}}else if(game.step==='done')quiz();else game.next();sync();}
+  $('#ws3Next').addEventListener('click',next);
+  $('#ws16PrintAgain').addEventListener('click',()=>{
+   if(!game.repeatPrint())return;
+   stop();clearPrintScene();makePrint();updatePrinterDisplay();lastStep='';sync();
+   $('[data-setting="model"]').focus();
   });
-
-  const ws = createState();
-
-  const quiz = [
-    {
-      q: 'Warum muss die Säge fest montiert sein?',
-      a: [
-        'Damit die Maschine sicher steht und das Werkstück kontrolliert bearbeitet werden kann',
-        'Damit man sie während des Sägens herumtragen kann',
-        'Nur wegen der Farbe'
-      ],
-      c: 0
-    },
-    {
-      q: 'Was muss vor dem Sägen passieren?',
-      a: [
-        'Messen, markieren und Werkzeuge sicher ablegen',
-        'Direkt sägen',
-        'Erst schrauben'
-      ],
-      c: 0
-    },
-    {
-      q: 'Welcher Bit passt zu einer Kreuzschraube?',
-      a: ['Schlitz', 'Kreuz', 'Inbus'],
-      c: 1
-    },
-    {
-      q: 'Was zeigt eine glatt geschliffene Kante?',
-      a: ['Splitter sind entfernt', 'Holz ist nass', 'Schrauben fehlen'],
-      c: 0
-    }
-  ];
-
-  const models = {
-    tag: ['Namensschild', 'modelTag', 125, 30],
-    logo: ['3D-Logo', 'modelLogo', 78, 72],
-    gear: ['Zahnrad', 'modelGear', 78, 78],
-    hook: ['Werkzeughaken', 'modelHook', 60, 88],
-    star: ['Quinoa-Stern', 'modelStar', 82, 80],
-    keychain: ['Schlüsselanhänger', 'modelKeychain', 108, 40],
-    stand: ['Handyhalter', 'modelStand', 86, 82],
-    cube: ['3D-Würfel', 'modelCube', 78, 78],
-    rocket: ['Mini-Rakete', 'modelRocket', 62, 94],
-    medal: ['Werkstatt-Medaille', 'modelMedal', 78, 78],
-    robot: ['Mini-Roboter', 'modelRobot', 72, 82],
-    molecule: ['Molekül-Modell', 'modelMolecule', 62, 62],
-    trophy: ['Quinoa-Pokal', 'modelTrophy', 70, 86]
-  };
-
-  const colors = {
-    green: '#16a34a',
-    orange: '#f59e0b',
-    red: '#dc2626',
-    purple: '#7c3aed',
-    white: '#f8fafc',
-    black: '#111827',
-    blue: '#2563eb'
-  };
-
-  const qualities = {
-    fine: { label: 'Fein · 0,12 mm', seconds: 55, layers: 320 },
-    normal: { label: 'Standard · 0,20 mm', seconds: 42, layers: 220 },
-    draft: { label: 'Schnell · 0,28 mm', seconds: 30, layers: 140 }
-  };
-
-  function later(fn, ms) {
-    const id = setTimeout(() => {
-      timers.delete(id);
-      fn();
-    }, ms);
-    timers.add(id);
-    return id;
+  const assistBtn=$('#ws3Assist');assistBtn.addEventListener('pointerdown',e=>{if(!isPlayable())return;e.preventDefault();assist=true;assistClock=0;assistBtn.setPointerCapture(e.pointerId);});['pointerup','pointercancel','lostpointercapture'].forEach(ev=>assistBtn.addEventListener(ev,stop));assistBtn.addEventListener('keydown',e=>{if((e.code==='Space'||e.code==='Enter')&&!e.repeat&&isPlayable()){e.preventDefault();assist=true;assistClock=0;}});assistBtn.addEventListener('keyup',stop);assistBtn.addEventListener('blur',stop);
+  root.addEventListener('change',e=>{if(e.target.dataset.setting){if(e.target.closest('[data-filament-color][hidden]'))return;if(e.target.dataset.setting==='model'&&e.target.value==='school'&&!schoolGeometry)return;if(game.configure(e.target.dataset.setting,e.target.value)){makePrint();updatePrinterDisplay();if(game.step==='print')saveCheckpoint();if(game.step==='print'&&e.target.dataset.setting==='model')pitch=printedHolder.userData.printSize.y<.30?.70:.47;}}if(e.target.id==='ws3Project'){const old=game.project;if(game.started&&!confirm('Projekt wechseln? Der aktuelle Baufortschritt wird zurückgesetzt.')){e.target.value=old;return;}reset(e.target.value);}});
+  root.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.view){cameraPreset(b.dataset.view);return;}const a=b.dataset.action;if(a==='close')close();if(a==='help')help();if(a==='reset'&&confirm('Dieses Werkstück neu beginnen?'))reset(game.project);if(a==='dismiss')hideModal();if(a==='reload')location.reload();if(a==='saw-power')game.toggleSaw();});
+  renderer.domElement.addEventListener('keydown',e=>{if(interaction?.key(e))return;if(e.code==='KeyR'&&game.step==='angle'){tools.angle.rotation.y+=Math.PI/2;e.preventDefault();}});
+  function showModal(html){game.power=false;stop();modal.innerHTML='<section class="ws3-dialog" role="dialog" aria-modal="true" aria-labelledby="ws3DialogTitle">'+html+'</section>';modal.hidden=false;modal.querySelector('button,input,select')?.focus();}
+  function hideModal(){modal.hidden=true;renderer.domElement.focus();}
+  modal.addEventListener('keydown',e=>{if(e.key==='Escape'&&game.started){hideModal();return;}if(e.key==='Tab'){const els=[...modal.querySelectorAll('button:not(:disabled),input,select,a[href]')],first=els[0],last=els[els.length-1];if(!first)return;if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}}});
+  function gearUI(){const worn=details.worn,start=$('#ws3Begin');if(!start)return;start.disabled=!(worn.glasses&&worn.ears);const g=$('[data-action="wear-glasses"]'),e=$('[data-action="wear-ears"]');g.textContent=worn.glasses?'Schutzbrille sitzt ✓':'Schutzbrille anlegen';e.textContent=worn.ears?'Gehörschutz sitzt ✓':'Gehörschutz anlegen';g.setAttribute('aria-pressed',String(worn.glasses));e.setAttribute('aria-pressed',String(worn.ears));}
+  function enterWorkshop(){
+   root.querySelector('.ws3-safety-room')?.remove();
+   app.removeAttribute('inert');app.removeAttribute('aria-hidden');root.classList.remove('ws3-preparing');hideModal();lastStep='';sync();
   }
-
-  function every(fn, ms) {
-    const id = setInterval(fn, ms);
-    intervals.add(id);
-    return id;
+  function welcome(){
+   hideModal();details.safety.visible=false;app.setAttribute('inert','');app.setAttribute('aria-hidden','true');root.classList.add('ws3-preparing');
+   showWelcome({root,base,onContinue:()=>showSafetyPhoto({root,base,game,onBegin:enterWorkshop,onBack:welcome}),
+    onHelp:help});
   }
-
-  function stopTimeout(id) {
-    if (id == null) return;
-    clearTimeout(id);
-    timers.delete(id);
+  function help(){showModal(`<span class="ws3-eyebrow">KURZ ERKLÄRT</span><h2 id="ws3DialogTitle">Greifen. Arbeiten. Zurücklegen.</h2><div class="ws3-help-grid"><div><b>Bewegen</b><p>Werkzeug mit der Maus greifen und ziehen. Es folgt dem Blickbild. Mausrad beim Tragen: vor/zurück. R: Werkzeug drehen.</p><b>Zurücklegen</b><p>Zum Becher oder Haken ziehen und loslassen. Alternativ die beschriftete Ablagetaste nutzen. Erst danach folgt der nächste Schritt.</p></div><div><b>Kamera</b><p>Freie Fläche ziehen: Blick drehen. Mausrad ohne Werkzeug: zoomen. Für Verbindungen helfen Links, Rechts und Rückseite.</p><b>Wenn du Hilfe brauchst</b><p>Die Führungstaste zeigt den Arbeitsschritt, solange du sie hältst. Umräumen und Zurücklegen bleiben deine Aufgabe.</p></div></div><p><strong>Sicher arbeiten:</strong> Schutz tragen · Werkstück sichern · vor Umräumen ausschalten und Stillstand abwarten. Echte Maschinen nur nach Einweisung und unter Aufsicht. Druck, Kleben und Kollisionen sind vereinfacht simuliert.</p><footer><button class="ws3-btn ws3-primary" id="ws3HelpBack">Verstanden</button></footer>`);$('#ws3HelpBack').addEventListener('click',()=>{hideModal();if(!game.started)$('[data-welcome-help]')?.focus();});}
+  const questions=[['Warum wird Holz vor dem Sägen festgespannt?',['Damit es beim Sägen nicht wegrutscht.','Damit die Säge schneller wird.','Damit kein Sägemehl entsteht.'],0,'Ein gesichertes Werkstück lässt sich kontrollierter bearbeiten.'],['Warum wird eine frisch gesägte Kante geschliffen?',['Damit das Holz schwerer wird.','Um Splitter und raue Stellen zu entfernen.','Damit man nicht mehr messen muss.'],1,'Schleifen glättet raue Kanten. Es ersetzt keine genaue Bearbeitung.'],['Ist ein fertiges virtuelles Modell automatisch ein sicheres echtes Möbelstück?',['Ja, jedes Modell hält.','Ja, wenn es gut aussieht.','Nein. Material, Konstruktion und Belastbarkeit müssen geprüft werden.'],2,'Eine Visualisierung ist kein Belastungsnachweis. Echte Projekte brauchen Anleitung und Prüfung.']];
+  function quiz(i=0,score=0){if(i>=questions.length){showModal(`<span class="ws3-eyebrow">GUT GEBAUT.</span><h2 id="ws3DialogTitle">Dein ${core.PROJECTS[game.project].name} ist fertig.</h2><p>Du hast das Holz bearbeitet, das Werkstück montiert und ein individuelles Bauteil gedruckt.</p><p><strong>${score} / ${questions.length} Wissensfragen beim ersten Versuch richtig.</strong></p><footer><button class="ws3-btn" id="ws3Again">Neues Werkstück</button><button class="ws3-btn ws3-primary" data-action="dismiss">Werkstück ansehen</button></footer>`);$('#ws3Again').addEventListener('click',()=>reset(game.project));return;}const [q,options,correct,note]=questions[i];showModal(`<span class="ws3-eyebrow">WERKSTATT-WISSEN · ${i+1} / ${questions.length}</span><h2 id="ws3DialogTitle">${q}</h2>${options.map((o,j)=>`<button class="ws3-answer" data-answer="${j}">${o}</button>`).join('')}<p class="ws3-quiz-note" id="ws3QuizNote"></p><footer><button class="ws3-btn ws3-primary" id="ws3QuizNext" disabled>Weiter</button></footer>`);let answered=false;modal.querySelectorAll('[data-answer]').forEach(b=>b.addEventListener('click',()=>{if(answered)return;answered=true;const right=Number(b.dataset.answer)===correct;if(right)score++;b.classList.add(right?'correct':'wrong');modal.querySelector(`[data-answer="${correct}"]`).classList.add('correct');$('#ws3QuizNote').textContent=note;$('#ws3QuizNext').disabled=false;}));$('#ws3QuizNext').addEventListener('click',()=>quiz(i+1,score));}
+  function clearPrintScene(){
+   printer.add(printedHolder);printedHolder.position.set(0,.34,0);printedHolder.rotation.set(0,0,0);
+   printedHolder.scale.setScalar(1);printedHolder.visible=false;printedHolder.userData.name='Druckteil entnehmen';
+   if(printStrands){
+    scene.remove(printStrands);printStrands.geometry.dispose();printStrands.material.dispose();printStrands=null;
+   }
+   printSlices=null;head.position.set(.65,1.8,-.4);rail.position.y=1.8;spool.rotation.y=0;
   }
-
-  function stopInterval(id) {
-    if (id == null) return;
-    clearInterval(id);
-    intervals.delete(id);
+  function rebuildWorkshop(){
+   details.reset();interaction.reset();clearPrintScene();$('#ws3Project').value=game.project;
+   $('#ws3Print').querySelectorAll('[data-setting]').forEach(el=>{el.value=game.config[el.dataset.setting];el.disabled=false;});
+   dustData.length=0;chipsLive.length=0;chips.count=0;
+   buildBoard();buildProduct();details.rebuildFasteners(screwTargets);makePrint();
+   lastStep='';lastPercent=-1;cameraPreset('work');
   }
-
-  function clearJobs() {
-    timers.forEach(clearTimeout);
-    intervals.forEach(clearInterval);
-    timers.clear();
-    intervals.clear();
-    statusTimer = null;
-    hintTimer = null;
-    printJob = null;
-    screwJob = null;
-    tapeJob = null;
-    quizBusy = false;
+  function reset(project){
+   stop();game.reset(project);rebuildWorkshop();sync();welcome();
   }
-
-  function visible() {
-    const o = root();
-    return !!o && o.style.display === 'block';
+  function update(dt){time+=dt;if(isPlayable()&&game.started){if(assist||drag||interaction?.dragging||interaction?.animating||game.printing)renderer.shadowMap.needsUpdate=true;if(assist)guided(dt);interaction?.preTick(dt);if(drag&&held){if(drag.id==='clamp')game.hold(dt,'clamp');if(drag.id==='glue'&&game.step==='glue')details.applyGlue(tools.glue.position,dt);if(drag.id==='drill'&&drag.slot>=0){driverAt(drag.slot);game.hold(dt,'drill',drag.slot);details.bit.rotation.y+=dt*35;}}game.tick(dt);
+    if(game.progress>=1&&!['print','attach','done'].includes(game.step)){const safe=game.canLeave;if(safe){if(completionAt<0)completionAt=time;if(time-completionAt>.95&&!drag&&!interaction?.dragging)next();}else completionAt=-1;}else completionAt=-1;
+    if(time-lastUi>.12||lastStep!==game.step){sync();lastUi=time;}
+   }
+   tapeRibbon.scale.x=Math.max(.01,game.measured/25/.01);tapeRibbon.position.x=-1.8+game.measured/50;hook.position.x=-1.8+game.measured/25;details.bandMap.repeat.x=Math.max(.001,game.measured/90);
+   const s=game.step;if(s==='mark')markLine.scale.z=Math.max(.001,game.progress);if(s==='saw'){markLine.scale.x=1+game.progress;markLine.position.y=3.823;}
+   if(s==='clamp'){clampGrip.rotation.y=game.progress*Math.PI*8;clampGrip.position.y=.94-game.progress*.16;clampPad.position.y=.34-game.progress*.16;clampRod.position.y=.61-game.progress*.16;}
+   if(s==='sand'){const length=game.target/25,cut=-1.8+length;board.scale.x=length/3.6;board.position.x=-1.8+length/2;cutWaste.scale.x=3.6-length;cutWaste.position.set(cut+(3.6-length)/2+.14,3.72,.29);}splinters.visible=markLine.visible=false;
+   if(!interaction)screwTargets.forEach((g,i)=>{g.position.y=g.userData.surface+.3*(1-game.screws[i])-.018;g.rotation.y=game.screws[i]*Math.PI*18;});
+   if(s==='print'||s==='attach'){printedHolder.visible=game.printPhase!=='idle'&&game.printPhase!=='heat';const p=game.progress;let y=printBase+printHeight*(game.printed?1:p);if(printSlices?.paths.length){const count=Math.min(printSlices.paths.length,Math.floor(p*printSlices.paths.length)),segment=printSlices.paths[Math.min(printSlices.paths.length-1,count)];if(printStrands){printStrands.visible=game.step==='print'&&game.printPhase==='layers';printStrands.geometry.setDrawRange(0,count*2);}if(game.printPhase==='layers'&&segment){activeFilament=segment.color;const t=(p*printSlices.paths.length)%1,pos=segment.a.clone().lerp(segment.b,t);y=pos.y;head.position.set(pos.x-printer.position.x,pos.y-printer.position.y+.255,pos.z-printer.position.z);rail.position.y=head.position.y;}}printClip.constant=y+.002;if(game.printPhase!=='layers'){head.position.set(.65,1.8,-.4);rail.position.y=1.8;}if(game.printPhase==='layers'&&!game.paused)spool.rotateY(-dt*.46);}
+   if(time-lastScreen>.2){lastScreen=time;updatePrinterDisplay();}
+   details.tick(dt);
+   interaction?.postTick(dt);
+   if(game.attached)printedHolder.visible=true;
+   for(let i=dustData.length-1;i>=0;i--)if((dustData[i].life-=dt)<=0)dustData.splice(i,1);
+   updateChips(dt);
+   dustData.forEach((p,i)=>{p.vy-=dt*2;p.x+=p.vx*dt;p.z+=p.vz*dt;p.y=Math.max(3.615,p.y+p.vy*dt);dummy.position.set(p.x,p.y,p.z);dummy.scale.setScalar(p.s*Math.min(1,p.life));dummy.rotation.set(p.x*3,p.z*4,p.life);dummy.updateMatrix();dust.setMatrixAt(i,dummy.matrix);});dust.count=dustData.length;dust.instanceMatrix.needsUpdate=true;cameraMove(dt);interaction?.updateGuidance();
   }
-
-  function text(id, value) {
-    const e = $(id);
-    if (e) e.textContent = value;
+  function frame(now){raf=requestAnimationFrame(frame);const busy=interaction?.dragging||interaction?.animating||assist||game.printing||game.rpm>.03||cameraTarget.distanceToSquared(cameraGoal)>.002||Math.abs(viewRadius-radius)>.04||Math.abs(Math.sin((viewYaw-yaw)/2))>.01;if(now-lastTime<(busy?16:40))return;const dt=Math.min(.05,Math.max(0,(now-lastTime)/1000));lastTime=now;if(!visible||document.hidden||!game.started)return;update(dt);renderer.render(scene,camera);}
+  function saveOnExit(){
+   if(game.started&&(printerSteps.has(game.step)||lastStep!==game.step))saveCheckpoint();
   }
-
-  function cls(id, names, on) {
-    const e = $(id);
-    if (!e) return;
-    names.split(' ').filter(Boolean).forEach(name => {
-      e.classList.toggle(name, on);
-    });
+  window.addEventListener('pagehide',saveOnExit);
+  function suspend(){saveOnExit();game.power=false;stop();}window.addEventListener('blur',suspend);document.addEventListener('visibilitychange',()=>{if(document.hidden)suspend();lastTime=performance.now();});
+  renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();suspend();showModal('<h2 id="ws3DialogTitle">Grafik-Verbindung unterbrochen.</h2><p>Der Browser hat den WebGL-Kontext verloren. Lade die Lernwerkstatt neu.</p><footer><button class="ws3-btn ws3-primary" data-action="reload">Neu laden</button></footer>');});
+  interaction=createHandling({T,base,scene,camera,renderer,root,game,tools,details,homes,product,fixture,parts,ghosts,partHomes,screwTargets,room,box,cyl,group,mat,wood,steel,iron,rubber,clearGroup,hit,point,isPlayable,orbit(dx,dy){yaw-=dx*.006;pitch=T.MathUtils.clamp(pitch+dy*.004,.28,1.49);},emitDust,emitChips,focusSaw,focusAssemblyAngle(){yaw=-.45;pitch=.66;radius=8.5;cameraGoal.set(.08,4.3,.1);},getBoard:()=>board,getCutGuide:()=>cutGuide,getWaste:()=>cutWaste,tapeRibbon,hook,printedHolder,printClip,hideStrands(){if(printStrands)printStrands.visible=false;},printer,lcdPanel,head,rail,spool,filament,filamentRings,feedGuide,
+   filamentColor:()=>activeFilament,
+   next,focusTool,addPick(g,id,name){g.userData.pick=id;g.userData.name=name;interact.push(g);},focusAssembly(){cameraGoal.set(-2.3,4,.1);yaw=-.46;pitch=.68;radius=11;},focusAfterReturn(id,p){
+   if(game.step==='saw'&&game.sawMode==='hand'&&(id==='saw'||id==='clamp')){
+    selectCameraView('work');yaw=-.29;pitch=.64;radius=11;cameraGoal.set(-2.2,3.98,.12);return;
+   }
+   if(id==='clamp'&&game.step==='saw'){focusSaw();return;}
+   if(!['angle','saw','seat','drill'].includes(id))return;
+   cameraGoal.copy(p);cameraGoal.y=Math.max(4,p.y);yaw=.08;pitch=.42;radius=7.8;
+  },
+   faceView(side,p){const driving=game.step==='screw';yaw=side==='left'?(driving?-1.10:-1.22):side==='right'?(driving?1.10:1.22):side==='top'?.32:side==='back'?2.78:.12;pitch=side==='top'?.96:driving?.51:.63;cameraGoal.set(.25,4.09,.1);if(p&&cameraGoal.distanceTo(p)<2.5)cameraGoal.lerp(p,.24);radius=side==='back'?8.9:8.1;}});
+  engine={resize,stop:suspend,dispose(){cancelAnimationFrame(raf);ro.disconnect();renderer.dispose();scene.traverse(o=>o.geometry?.dispose());}};
+  window.getWorkshop3DState=()=>({project:game.project,step:game.step,progress:game.progress,started:game.started,parts:[...game.parts],nails:[...game.nails],nailDepth:[...game.nailDepth],rulerAligned:game.rulerAligned,screws:[...game.screws],printing:game.printing,printPhase:game.printPhase,power:game.power,rpm:game.rpm,arm:game.arm,printed:game.printed,config:{...game.config},attached:game.attached,modelWarnings:[...assetWarnings,...details.warnings]});
+  async function loadSchoolSign(){
+   try{
+    const response=await fetch(new URL('assets/Quinoa-Schule-3D-Druck.stl',base));
+    if(!response.ok)throw new Error('Quinoa-STL · HTTP '+response.status);
+    schoolGeometry=detailModule.schoolSignGeometry(T,await response.arrayBuffer());
+   }catch(error){
+    assetWarnings.push('Quinoa-Schule-3D-Druck.stl');
+    const option=$('[data-setting="model"] option[value="school"]');
+    option.disabled=true;option.textContent='Quinoa-Schulschild · Datei fehlt';
+    console.warn('Quinoa-Schulschild konnte nicht geladen werden.',error);
+   }
   }
-
-  function style(id, property, value, priority = '') {
-    $(id)?.style.setProperty(property, value, priority);
-  }
-
-  function removeStyle(id, properties) {
-    const e = $(id);
-    if (!e) return;
-    properties.forEach(p => e.style.removeProperty(p));
-  }
-
-  function overlap(a, b, margin = 0) {
-    return !(
-      a.right < b.left - margin ||
-      a.left > b.right + margin ||
-      a.bottom < b.top - margin ||
-      a.top > b.bottom + margin
-    );
-  }
-
-  function steps(value) {
-    text('wsSteps', value);
-  }
-
-  function woodStage(n) {
-    all('#woodStageBar span').forEach(e => {
-      const value = Number(e.dataset.stage);
-      e.classList.toggle('active', value === n);
-      e.classList.toggle('done', value < n);
-    });
-  }
-
-  function clearGuides() {
-    all('.ws-guided').forEach(e => e.classList.remove('ws-guided'));
-    $('wsActionHint')?.classList.remove(
-      'show', 'below', 'side-right', 'side-left', 'tape-high'
-    );
-    stopTimeout(hintTimer);
-    hintTimer = null;
-  }
-
-  function guideTargetFor(value) {
-    const s = value.toLowerCase();
-    const rules = [
-      ['schutzbrille anziehen', '#wsGoggles'],
-      ['gehörschutz anziehen', '#wsEars'],
-      ['maßband', '#tapeHook'],
-      ['lineal aus', '#wsRuler'],
-      ['lineal in', '#wsRuler'],
-      ['bleistift', '#wsPencil'],
-      ['werkzeuge ordentlich', '.tool-cup'],
-      ['längenanschlag', '#sawStopSlider'],
-      ['anschlaghaken', '#wsBoard'],
-      ['sägekopf', '#circularSaw'],
-      ['säge ausschalten', '#sawSwitch'],
-      ['anschlag mit der hand', '#sawStopSystem'],
-      ['restholz', '#wastePiece'],
-      ['schleifklotz', '#sandBlockV32'],
-      ['kreuz-bit', '#bitDropZone'],
-      ['akkuschrauber', '#wsDriver'],
-      ['holzdübel', '.dowel-hole:not(.filled)'],
-      ['holzleim', '#toolGlue'],
-      ['gummihammer', '#toolHammer'],
-      ['anschlagwinkel', '#toolAngle'],
-      ['festgespannt', '#toolClamp'],
-      ['druck starten', '#wsPrintStart'],
-      ['entnahme', '#wsPrintTake']
-    ];
-    return rules.find(([needle]) => s.includes(needle))?.[1] || '';
-  }
-
-  function placeActionHint(h, target, value) {
-    if (!h || !target || !root()) return;
-
-    const low = value.toLowerCase();
-    if (
-      low.includes('restholz') ||
-      low.includes('zurücklegen') ||
-      low.includes('schnitt fertig') ||
-      low.includes('anschlag mit der hand')
-    ) {
-      h.classList.remove('show');
-      return;
-    }
-
-    if (target.id === 'tapeHook' && (ws.ruler || ws.markCount > 0)) {
-      h.classList.remove('show');
-      return;
-    }
-
-    const r = target.getBoundingClientRect();
-    const o = root().getBoundingClientRect();
-
-    h.classList.remove('below', 'side-right', 'side-left', 'tape-high');
-
-    const labels = [
-      ['länge auswählen', 'LÄNGE WÄHLEN'],
-      ['lineal', 'LINEAL ANLEGEN'],
-      ['bleistift', 'ROT MARKIEREN'],
-      ['anschlag auf', 'ANSCHLAG EINSTELLEN'],
-      ['brett', 'BRETT ANLEGEN'],
-      ['einschalten', 'SÄGE EIN'],
-      ['ausschalten', 'SÄGE AUS'],
-      ['säge am griff', 'SÄGE LANGSAM SENKEN']
-    ];
-
-    h.textContent = target.id === 'tapeHook'
-      ? `MAẞBAND BIS ${ws.cutLength || 'ZIEL'} CM ZIEHEN`
-      : labels.find(([needle]) => low.includes(needle))?.[1] || value;
-
-    const edge = Math.min(145, o.width / 2);
-    const x = r.left - o.left + r.width / 2;
-    h.style.left = Math.max(edge, Math.min(o.width - edge, x)) + 'px';
-
-    const offset = target.id === 'sawStopSlider'
-      ? 64
-      : target.id === 'tapeHook' ? 48 : 8;
-
-    h.style.top = Math.max(8, r.top - o.top - offset) + 'px';
-    h.classList.add('show');
-
-    stopTimeout(hintTimer);
-    hintTimer = later(() => h.classList.remove('show'), 5000);
-  }
-
-  function status(value) {
-    const e = $('wsStatus');
-    if (!e) return;
-
-    stopTimeout(statusTimer);
-    clearGuides();
-
-    e.textContent = value;
-    e.classList.remove('auto-hidden');
-
-    const selector = guideTargetFor(value);
-    const target = selector ? find(selector) : null;
-
-    if (
-      target?.getClientRects().length &&
-      getComputedStyle(target).visibility !== 'hidden'
-    ) {
-      target.classList.add('ws-guided');
-      placeActionHint($('wsActionHint'), target, value);
-    }
-
-    statusTimer = later(() => {
-      e.classList.add('auto-hidden');
-      clearGuides();
-    }, 4200);
-  }
-
-  function sawIsUp() {
-    return (parseFloat($('circularSaw')?.style.top) || 22) <= 35;
-  }
-
-  function currentWoodStep() {
-    if (!ws.cutLength) return ['length', '#cutLengthPicker', '1. Gewünschte Länge auswählen'];
-    if (!ws.tapeReady) return ['tape', '#tapeHook', `2. Maßband bis ${ws.cutLength} cm herausziehen`];
-    if (!ws.ruler) return ['ruler', '#wsRuler', '3. Lineal aus dem Becher an die blaue Hilfe legen'];
-    if (ws.markCount < 20) return ['pencil', '#wsPencil', '4. Mit dem Bleistift entlang des Lineals markieren'];
-    if (!ws.rulerParked || !ws.pencilParked) return ['cup', '.tool-cup', '5. Lineal und Bleistift zurücklegen'];
-    if (!ws.sawStopReady) return ['stop', '#sawStopSlider', `6. Sägeanschlag auf ${ws.cutLength} cm einstellen`];
-    if (!ws.boardAligned) return ['board', '#wsBoard', '7. Brett bei ausgeschalteter Säge anlegen'];
-    if (ws.cut < 100 && !ws.sawOn) return ['on', '#sawSwitch', '8. Säge einschalten'];
-    if (ws.cut < 100) return ['cut', '#circularSaw', '9. Säge am Griff langsam senken'];
-    if (!sawIsUp()) return ['raise', '#circularSaw', '10. Sägekopf nach oben führen'];
-    if (ws.sawOn) return ['off', '#sawSwitch', '11. Säge ausschalten'];
-    if (!ws.stopAside) return ['aside', '#sawStopSystem', '12. Anschlag mit der Hand nach links schieben'];
-    if (!ws.wasteStored) return ['waste', '#wastePiece', '13. Restholz ins Regal legen'];
-    return ['finished', '#wsBoard', '14. Fertiges Holz zur Schleifstation bringen'];
-  }
-
-  function updateWoodStationGuide(force = false) {
-    if (!$('wsWoodPanel')?.classList.contains('show')) {
-      guideKey = '';
-      return;
-    }
-
-    const [key, selector, value] = currentWoodStep();
-    if (!force && key === guideKey) return;
-
-    guideKey = key;
-    clearGuides();
-
-    const target = find(selector);
-    if (!target?.getClientRects().length) return;
-    target.classList.add('ws-guided');
-    placeActionHint($('wsActionHint'), target, value);
-  }
-
-  function updateEssentialWoodHint() {
-    const h = $('essentialWoodHint');
-    if (!h) return;
-
-    if (!$('wsWoodPanel')?.classList.contains('show')) {
-      h.className = 'essential-wood-hint';
-      return;
-    }
-
-    const [key] = currentWoodStep();
-    const messages = {
-      length: ['tape', 'ZUERST LÄNGE WÄHLEN – DANN AM MAẞBAND ZIEHEN'],
-      tape: ['tape', `AM MAẞBAND ZIEHEN – BIS ${ws.cutLength} CM`],
-      ruler: ['mark', 'LINEAL AN DIE BLAUE HILFE LEGEN'],
-      pencil: ['mark', 'MIT DEM STIFT ROT MARKIEREN'],
-      cup: ['cup', 'LINEAL UND STIFT ZURÜCK IN DEN BECHER'],
-      stop: ['stop', `SÄGEANSCHLAG AUF ${ws.cutLength} CM EINSTELLEN`],
-      board: ['align', 'SÄGE AUS LASSEN · HOLZ AM ANSCHLAG EINRASTEN'],
-      on: ['power', 'HOLZ EINGERASTET · SÄGE EINSCHALTEN'],
-      cut: ['cut', `SÄGE LANGSAM SENKEN · ${Math.round(ws.cut)} %`],
-      raise: ['raise', 'SÄGEKOPF NACH OBEN FÜHREN'],
-      off: ['poweroff', 'SÄGEKOPF OBEN · SÄGE AUSSCHALTEN']
-    };
-
-    const message = messages[key];
-    if (!message) {
-      h.className = 'essential-wood-hint';
-      return;
-    }
-
-    h.className = `essential-wood-hint ${message[0]} show`;
-    h.textContent = message[1];
-
-    if (key === 'pencil') {
-      const g = $('markGuide')?.getBoundingClientRect();
-      const a = $('woodArea')?.getBoundingClientRect();
-      if (g && a) {
-        h.style.left = Math.max(8, Math.min(a.width - 150, g.left - a.left + 24)) + 'px';
-      }
-    }
-  }
-
-  function startUiLoop() {
-    every(() => {
-      if (!visible()) return;
-      updateWoodStationGuide();
-      updateEssentialWoodHint();
-      root()?.classList.toggle(
-        'marking-in-progress',
-        ws.tapeReady && (!ws.rulerParked || !ws.pencilParked)
-      );
-      text('assemblyMissionCount', `${ws.placed} / 4`);
-    }, 150);
-  }
-
-  function pointWorkshopArm(x, y) {
-    const o = root();
-    if (!o) return;
-    const r = o.getBoundingClientRect();
-    const left = activeWorkshopHand
-      ? activeWorkshopHand === 'left'
-      : x < r.left + r.width / 2;
-
-    const arm = $(left ? 'wsArmLeft' : 'wsArmRight');
-    const other = $(left ? 'wsArmRight' : 'wsArmLeft');
-    if (!arm) return;
-
-    const sx = r.width * (left ? 0.37 : 0.63);
-    const sy = r.height * 0.91;
-    const dx = x - r.left - sx;
-    const dy = y - r.top - sy;
-    const length = Math.max(150, Math.min(430, Math.hypot(dx, dy)));
-    const angle = Math.atan2(dy, dx) * 180 / Math.PI;
-
-    arm.classList.add('grabbing');
-    arm.classList.remove('resting');
-    arm.style.width = length + 'px';
-    arm.style.top = (sy - 26) + 'px';
-    arm.style.left = (left ? sx : sx - length) + 'px';
-    arm.style.right = 'auto';
-    arm.style.transform = `rotate(${left ? angle : angle + 180}deg)`;
-
-    if (other) {
-      other.classList.remove('grabbing');
-      other.classList.add('resting');
-      other.style.cssText = '';
-    }
-  }
-
-  function resetWorkshopArms() {
-    activeWorkshopHand = null;
-    ['wsArmLeft', 'wsArmRight'].forEach(id => {
-      const e = $(id);
-      if (!e) return;
-      e.classList.remove('grabbing');
-      e.classList.add('resting');
-      e.style.cssText = '';
-    });
-  }
-
-  function showHand(hand, x, y) {
-    if (hand) {
-      const p = hand.offsetParent || root();
-      const r = p?.getBoundingClientRect() || { left: 0, top: 0 };
-      hand.classList.add('show');
-      hand.style.left = (x - r.left - 95) + 'px';
-      hand.style.top = (y - r.top - 22) + 'px';
-    }
-    pointWorkshopArm(x, y);
-  }
-
-  function hideHands() {
-    all('.ws-hand').forEach(e => e.classList.remove('show'));
-    resetWorkshopArms();
-  }
-
-  // Eine Drag-Steuerung pro Element, inklusive Abbruchbehandlung.
-  function drag(el, area, move, drop, hand, options = {}) {
-    if (!el || !area || el.dataset.wsDragBound) return;
-    el.dataset.wsDragBound = '1';
-    el.style.touchAction = 'none';
-
-    let pointer = null;
-    let dx = 0;
-    let dy = 0;
-
-    function finish(e, cancelled = false) {
-      if (pointer === null) return;
-      if (e && e.pointerId !== pointer) return;
-
-      const id = pointer;
-      pointer = null;
-
-      try {
-        if (el.hasPointerCapture(id)) el.releasePointerCapture(id);
-      } catch (_) {}
-
-      el.classList.remove(
-        'dragging', 'dragging-bit', 'dragging-saw', 'dragging-driver'
-      );
-      hideHands();
-
-      if (cancelled) options.cancel?.();
-      else drop?.(e, el);
-    }
-
-    cancelInteractions.add(() => finish(null, true));
-
-    el.addEventListener('pointerdown', e => {
-      if (!visible() || pointer !== null || e.button > 0) return;
-      if (options.guard && !options.guard(e, el)) return;
-
-      if (el.classList.contains('part') && el.classList.contains('placed')) return;
-
-      if (el.id === 'wastePiece' && (
-        ws.sawOn || ws.cut < 100 || !ws.stopAside ||
-        !sawIsUp() || ws.wasteStored
-      )) {
-        status('Restholz erst nach vollständigem Schnitt, angehobenem Sägekopf, AUS und weggerücktem Anschlag anfassen.');
-        return;
-      }
-
-      if (el.id === 'wsBoard' && (
-        ws.sawOn || (ws.cut > 0 && ws.cut < 100)
-      )) {
-        status('Das Brett darf während des Sägens nicht bewegt werden.');
-        return;
-      }
-
-      if (el.id === 'wsBoard' && ws.cut >= 100) return;
-
-      if (el.id === 'wsBoard' && (
-        !ws.sawStopReady || ws.markCount < 20 ||
-        !ws.rulerParked || !ws.pencilParked
-      )) {
-        status('Zuerst markieren, Werkzeuge ablegen und Längenanschlag einstellen.');
-        return;
-      }
-
-      if (el.id === 'circularSaw' && (!ws.boardAligned || (
-        !ws.sawOn && ws.cut === 0
-      ))) {
-        status('Brett zuerst bei AUS ausrichten und die Säge einschalten.');
-        return;
-      }
-
-      e.preventDefault();
-      pointer = e.pointerId;
-      activeWorkshopHand = el.id === 'wsPencil'
-        ? 'right'
-        : e.clientX < root().getBoundingClientRect().left +
-          root().getBoundingClientRect().width / 2 ? 'left' : 'right';
-
-      const a = area.getBoundingClientRect();
-      const before = el.getBoundingClientRect();
-
-      if (el.classList.contains('bit-piece')) {
-        area.appendChild(el);
-        el.style.position = 'absolute';
-      }
-
-      if (el.classList.contains('in-cup')) {
-        el.classList.remove('in-cup', 'parked');
-      }
-
-      // Alte parallele CSS-Translations ausschalten.
-      if (el.id === 'sandBlockV32') {
-        el.style.setProperty('--sand-x', '0px');
-        el.style.setProperty('--sand-y', '0px');
-      }
-      if (el.id === 'wsDriver') {
-        el.style.setProperty('--driver-x', '0px');
-        el.style.setProperty('--driver-y', '0px');
-      }
-
-      el.style.setProperty('left', (before.left - a.left) + 'px', 'important');
-      el.style.setProperty('top', (before.top - a.top) + 'px', 'important');
-      el.style.setProperty('right', 'auto', 'important');
-      el.style.setProperty('bottom', 'auto', 'important');
-
-      if (el.id === 'wsPencil') {
-        el.classList.add('right-hand-pencil');
-        el.style.setProperty('transform', 'rotate(8deg)', 'important');
-      }
-
-      if (el.id === 'wsRuler') ws.rulerParked = false;
-      if (el.id === 'wsPencil') ws.pencilParked = false;
-      if (el.id === 'wsBoard') {
-        ws.boardAligned = false;
-        el.classList.remove('stop-snapped');
-      }
-
-      const r = el.getBoundingClientRect();
-      dx = e.clientX - r.left;
-      dy = e.clientY - r.top;
-
-      try {
-        el.setPointerCapture(pointer);
-      } catch (_) {}
-
-      el.classList.add('dragging');
-      if (el.classList.contains('bit-piece')) el.classList.add('dragging-bit');
-      if (el.id === 'circularSaw') el.classList.add('dragging-saw');
-      if (el.id === 'wsDriver') el.classList.add('dragging-driver');
-
-      options.start?.(e, el);
-      showHand(hand, e.clientX, e.clientY);
-    });
-
-    el.addEventListener('pointermove', e => {
-      if (e.pointerId !== pointer) return;
-      e.preventDefault();
-
-      const a = area.getBoundingClientRect();
-      let x = e.clientX - a.left - dx;
-      let y = e.clientY - a.top - dy;
-
-      if (options.constrain) {
-        x = Math.max(0, Math.min(a.width - el.offsetWidth, x));
-        y = Math.max(0, Math.min(a.height - el.offsetHeight, y));
-      }
-
-      if (el.id === 'circularSaw') {
-        y = Math.max(22, Math.min(150, y));
-      } else if (el.id === 'wsBoard') {
-        y = 125;
-      }
-
-      if (el.id !== 'circularSaw') {
-        el.style.setProperty('left', x + 'px', 'important');
-      }
-      el.style.setProperty('top', y + 'px', 'important');
-
-      showHand(hand, e.clientX, e.clientY);
-      move?.(e, el, a);
-    });
-
-    el.addEventListener('pointerup', e => finish(e));
-    el.addEventListener('pointercancel', e => finish(e, true));
-    el.addEventListener('lostpointercapture', e => finish(e, true));
-  }
-
-  function cancelAllInteractions() {
-    cancelInteractions.forEach(fn => fn());
-    hideHands();
-  }
-
-  function setSawPower(on) {
-    ws.sawOn = !!on;
-    cls('sawSwitch', 'on', ws.sawOn);
-    cls('circularSaw', 'running', ws.sawOn);
-  }
-
-  function returnSaw() {
-    const saw = $('circularSaw');
-    if (!saw) return;
-    saw.classList.remove('cut-aligned', 'saw-track-lock', 'dragging-saw');
-    saw.classList.add('saw-returning');
-    saw.style.setProperty('top', '22px', 'important');
-    saw.style.setProperty('--saw-angle', '-24deg');
-    later(() => saw.classList.remove('saw-returning'), 420);
-  }
-
-  function reset() {
-    cancelAllInteractions();
-    clearJobs();
-    Object.assign(ws, createState());
-    guideKey = '';
-    clearGuides();
-
-    all('.ws-panel,.ws-card').forEach(e => e.classList.remove('show', 'done'));
-    all('.ws-guided').forEach(e => e.classList.remove('ws-guided'));
-
-    ['wsCardScrew', 'wsCardPrint', 'wsCardAssemble'].forEach(id => cls(id, 'locked', true));
-    cls('wsCardWood', 'locked', false);
-
-    cls('wsSafety', 'goggles-on ears-on gear-complete', false);
-    text('wsGoggles', 'Schutzbrille anziehen');
-    text('wsEars', 'Gehörschutz anziehen');
-    all('.ws-gear button,.bit-piece,.model-card,.color-swatch').forEach(e => {
-      e.classList.remove('active', 'selected', 'loaded-bit');
-    });
-
-    all('.part').forEach(e => {
-      e.classList.remove('placed', 'wrong-part', 'snap-fly', 'dragging');
-      e.dataset.placed = '0';
-      ['left', 'top', 'right', 'bottom'].forEach(p => e.style.removeProperty(p));
-    });
-    all('.snap-slot').forEach(e => e.classList.remove('filled'));
-    all('#assemblyLiveBuild i').forEach(e => e.classList.remove('built'));
-    all('.dowel-hole').forEach(e => e.classList.remove('filled'));
-    all('.montage-tool').forEach(e => {
-      e.classList.remove('done', 'ready');
-      e.classList.add('locked');
-    });
-    cls('toolDowel', 'locked', false);
-    cls('toolDowel', 'ready', true);
-    cls('assemblyArea', 'dowel-step', false);
-    cls('assemblyMontage', 'show', false);
-    cls('assemblyLiveBuild', 'hammered clamped puzzle-complete', false);
-    cls('assemblyGlue', 'show', false);
-    cls('angleBadge', 'show', false);
-    cls('puzzleCompleteFx', 'show', false);
-    cls('assemblyHammerVisual', 'hit', false);
-    style('assemblyProgressBar', 'width', '0%');
-    text('assemblyProgressText', 'BAUFORTSCHRITT 0%');
-    setMontageProgress(0);
-    $('assemblyFx')?.replaceChildren();
-
-    $('markCanvas')?.replaceChildren();
-    style('cutProgress', 'height', '0');
-    cls('circularSaw', 'running cut-aligned dragging-saw saw-track-lock saw-finished saw-returning', false);
-    removeStyle('circularSaw', ['left', 'top', 'right']);
-    style('circularSaw', '--saw-angle', '-24deg');
-    cls('wsBoard', 'cut-ready dragging saw-locked stop-snapped', false);
-    style('wsBoard', 'left', '10%');
-    style('wsBoard', 'top', '125px');
-
-    cls('wastePiece', 'show stored separating safe-to-move dragging', false);
-    removeStyle('wastePiece', ['left', 'top', 'right', 'bottom', '--separate']);
-    cls('wasteShelf', 'ready', false);
-
-    ['wsRuler', 'wsPencil'].forEach(id => {
-      cls(id, 'parked tool-step-ok right-hand-pencil brief-guide-done marking snapped-pencil', false);
-      cls(id, 'in-cup', true);
-      removeStyle(id, ['left', 'top', 'right', 'bottom', 'transform']);
-    });
-
-    cls('toolParking', 'ready', false);
-    find('.tool-cup')?.classList.remove('cup-ready');
-    root()?.classList.remove('adjusting-saw-measure', 'marking-in-progress');
-
-    cls('markGuide', 'ready ruler-target mark-finished', false);
-    removeStyle('markGuide', ['left']);
-    removeStyle('cutProgress', ['left']);
-    cls('tapeCase', 'ready', false);
-    style('tapeBlade', 'width', '0');
-    style('tapeHook', 'left', '77px');
-    text('tapeReadout', '0 cm');
-    $('tapeScale')?.replaceChildren();
-    text('chosenLength', 'Noch nicht gewählt');
-    all('#cutLengthPicker button').forEach(e => e.classList.remove('selected'));
-    text('tapeLiveHint', 'MAẞBAND: 0 cm herausgezogen');
-    text('sawMeasureHint', 'SÄGEANSCHLAG: IST 20 cm · SOLL –');
-    cls('tapeLiveHint', 'active', false);
-    cls('sawMeasureHint', 'active', false);
-
-    if ($('sawStopSlider')) $('sawStopSlider').value = '20';
-    text('sawStopValue', 'IST: 20 cm');
-    text('sawTargetValue', 'SOLL: –');
-    style('sawStopMarker', 'left', '18px');
-    cls('sawStopSystem', 'ready attached needs-aside aside compact-20', false);
-    removeStyle('sawStopSystem', ['transform']);
-    if ($('sawStopSlider')) $('sawStopSlider').disabled = false;
-
-    setSawPower(false);
-    if ($('sawSwitch')) $('sawSwitch').disabled = false;
-    if ($('sawAfterHint')) {
-      $('sawAfterHint').className = 'saw-after-hint';
-      $('sawAfterHint').textContent = '';
-    }
-
-    cls('smoothShine', 'show', false);
-    $('splinterLayer')?.replaceChildren();
-    style('sandProgressBar', 'width', '0%');
-    cls('sandBlockV32', 'grit80 grit180 dragging', false);
-    removeStyle('sandBlockV32', ['left', 'top', 'right', 'bottom', '--sand-x', '--sand-y']);
-    all('.sandpaper-sheet').forEach(e => e.classList.toggle('active', e.textContent.includes('K120')));
-
-    all('.screw').forEach(e => {
-      e.classList.remove('done', 'placed-screw', 'wrong-angle', 'driving');
-      e.style.removeProperty('--screw-angle');
-      e.dataset.angle = '0';
-    });
-    all('.loose-screw').forEach(e => e.classList.remove('used'));
-    all('.screw-depth span').forEach(e => e.style.width = '0%');
-    find('.screw-board')?.classList.remove('cracked');
-    ['--crack-x', '--crack-y'].forEach(p => find('.screw-board')?.style.removeProperty(p));
-
-    bitHomes.forEach((home, bit) => {
-      if (home.next?.parentNode === home.parent) home.parent.insertBefore(bit, home.next);
-      else home.parent.appendChild(bit);
-      bit.style.cssText = home.style;
-    });
-
-    cls('wsDriver', 'bit-loaded drilling dragging-driver dragging', false);
-    removeStyle('wsDriver', ['left', 'top', 'right', 'bottom', '--driver-x', '--driver-y']);
-    if ($('screwAngleSlider')) $('screwAngleSlider').value = '0';
-    text('screwAngleReadout', '0°');
-    style('screwProgress', 'display', 'none');
-
-    style('printProgress', 'width', '0%');
-    style('printObject', 'width', '0');
-    style('printObject', 'height', '0');
-    removeStyle('printObject', ['--print-color']);
-    if ($('printObject')) $('printObject').className = 'print-object';
-    cls('printerHead', 'printing', false);
-    removeStyle('printerHead', ['left', 'top']);
-    $('printerScreen')?.parentElement.classList.remove('print-finished', 'is-printing');
-    all('#wsPrintPanel button,#wsPrintPanel select').forEach(e => e.disabled = false);
-    if ($('wsPrintStart')) $('wsPrintStart').disabled = true;
-    if ($('wsMaterial')) $('wsMaterial').value = '';
-    if ($('wsQuality')) $('wsQuality').value = '';
-    style('wsPrintTake', 'display', 'none');
-    text('layerCounter', 'SCHICHT 0');
-    text('printTimeBadge', 'DRUCKZEIT --:--');
-    text('printSummary', 'Wähle Modell, Material, Farbe und Qualität.');
-    text('printerScreen', 'MODELL: –\nMATERIAL: –\nFORTSCHRITT: 0%');
-    cls('printVictory', 'show', false);
-
-    if ($('assembledProduct')) $('assembledProduct').className = 'assembled-product box';
-    style('attachPrintBtn', 'display', 'none');
-    cls('wsFinalDisplay', 'show', false);
-    cls('wsQuiz', 'show', false);
-    cls('wsWelcome', 'show', false);
-    if ($('essentialWoodHint')) $('essentialWoodHint').className = 'essential-wood-hint';
-
-    all('.wood-chip,.saw-dust-cloud,.sanding-dust,.sanding-chip').forEach(e => e.remove());
-  }
-
-  window.openWorkshop = function () {
-    if (!initialize()) return;
-    if (!visible()) {
-      opener = document.activeElement;
-      priorOverflow = document.body.style.overflow;
-    }
-    reset();
-
-    const logo = $('wsQuinoaLogo');
-    const source = document.querySelector('.school-logo-top img');
-    if (logo && source && !logo.getAttribute('src')) logo.src = source.src;
-
-    root().style.display = 'block';
-    root().setAttribute('aria-hidden', 'false');
-    document.body.style.overflow = 'hidden';
-    cls('wsWelcome', 'show', true);
-    style('wsSafety', 'display', 'none');
-    cls('wsProjectPicker', 'show', false);
-    style('wsMenu', 'display', 'none');
-
-    startUiLoop();
-    status('Willkommen in der Quinoa-Werkstatt.');
-    steps('Werkstatt-Erlebnis starten');
-  };
-
-  window.startWorkshopExperience = function () {
-    if (!visible()) return;
-    cls('wsWelcome', 'show', false);
-    style('wsSafety', 'display', 'block');
-    status('Zuerst Schutzbrille anziehen und Gehörschutz anziehen.');
-    steps('1. Sicherheitsausrüstung anziehen');
-  };
-
-  window.closeWorkshop = function () {
-    const wasVisible = visible();
-    cancelAllInteractions();
-    clearJobs();
-    setSawPower(false);
-    ws.printing = false;
-
-    cls('printerHead', 'printing', false);
-    cls('wsDriver', 'drilling', false);
-    all('.screw.driving').forEach(e => e.classList.remove('driving'));
-    clearGuides();
-
-    if (root()) {
-      root().style.display = 'none';
-      root().setAttribute('aria-hidden', 'true');
-    }
-
-    if (wasVisible) {
-      document.body.style.overflow = priorOverflow;
-      opener?.focus?.();
-      opener = null;
-    }
-
-    if (window.parent !== window) {
-      window.parent.postMessage({ type: 'werkstatt-close' }, location.origin);
-    }
-  };
-
-  window.toggleWsGear = function (type) {
-    if (!visible() || !['goggles', 'ears'].includes(type) || ws[type]) return;
-    ws[type] = true;
-    cls(type === 'goggles' ? 'wsGoggles' : 'wsEars', 'active', true);
-    text(
-      type === 'goggles' ? 'wsGoggles' : 'wsEars',
-      type === 'goggles' ? 'Schutzbrille sitzt ✓' : 'Gehörschutz sitzt ✓'
-    );
-    cls('wsSafety', type === 'goggles' ? 'goggles-on' : 'ears-on', true);
-
-    if (ws.goggles && ws.ears) {
-      cls('wsSafety', 'gear-complete', true);
-      status('Sicherheits-Check bestanden.');
-      steps('2. Projekt beginnen');
-      later(() => {
-        style('wsSafety', 'display', 'none');
-        window.chooseWsProject('box');
-      }, 1250);
-    }
-  };
-
-  window.chooseWsProject = function (project) {
-    if (!ws.goggles || !ws.ears) return;
-    if (!['box', 'stool', 'holder'].includes(project)) return;
-    ws.project = project;
-    root().dataset.project = project;
-
-    const names = project === 'stool'
-      ? { base: 'Sitzfläche', side1: 'Bein links', side2: 'Bein rechts', back: 'Querstrebe' }
-      : { base: 'Boden', side1: 'Seite links', side2: 'Seite rechts', back: 'Rückwand' };
-
-    all('.snap-slot').forEach(e => e.textContent = names[e.dataset.slot] || '');
-    cls('wsProjectPicker', 'show', false);
-    style('wsMenu', 'display', 'grid');
-    status('Beginne mit Messen, Markieren und Sägen.');
-    steps('3. Holz messen, markieren und sägen');
-  };
-
-  window.openWsStation = function (name) {
-    const panels = {
-      wood: 'wsWoodPanel',
-      sand: 'wsSandPanel',
-      screw: 'wsScrewPanel',
-      print: 'wsPrintPanel',
-      assemble: 'wsAssemblePanel'
-    };
-
-    if (!panels[name] || !visible()) return;
-
-    const allowed = ws.project && ws.goggles && ws.ears &&
-      (name !== 'sand' || (ws.cut >= 100 && ws.wasteStored && !ws.sawOn)) &&
-      (name !== 'assemble' || ws.done.wood) &&
-      (name !== 'screw' || ws.montageStep === 5) &&
-      (name !== 'print' || ws.done.screw);
-
-    if (!allowed || ws.sawOn) {
-      status('Diese Station ist noch gesperrt oder die Säge läuft. Arbeitsreihenfolge einhalten.');
-      return;
-    }
-
-    cancelAllInteractions();
-    clearGuides();
-    style('wsMenu', 'display', 'none');
-    all('.ws-panel').forEach(e => e.classList.remove('show'));
-    cls(panels[name], 'show', true);
-
-    if (name === 'wood') {
-      woodStage(ws.cutLength ? 2 : 1);
-      updateWoodStationGuide(true);
-    }
-    if (name === 'sand' && !ws.done.wood && !find('.splinter')) buildSplinters();
-  };
-
-  window.backToWsMenu = function () {
-    if (ws.sawOn || ws.printing) {
-      status(ws.sawOn ? 'Säge zuerst ausschalten.' : 'Der Druck läuft noch.');
-      return;
-    }
-    cancelAllInteractions();
-    all('.ws-panel').forEach(e => e.classList.remove('show'));
-    clearGuides();
-    style('wsMenu', 'display', 'grid');
-  };
-
-  function checkParking(el) {
-    const cup = find('.tool-cup');
-    return !!cup && overlap(el.getBoundingClientRect(), cup.getBoundingClientRect(), 55);
-  }
-
-  function snapIntoCup(el) {
-    ['left', 'top', 'right', 'bottom', 'transform'].forEach(p => el.style.removeProperty(p));
-    el.classList.remove('right-hand-pencil', 'marking', 'snapped-pencil');
-    el.classList.add('in-cup', 'parked');
-  }
-
-  function updateParking() {
-    if (!ws.rulerParked || !ws.pencilParked) return;
-    find('.tool-cup')?.classList.add('cup-ready');
-    status(`Werkzeuge ordentlich im Becher. Längenanschlag auf ${ws.cutLength} cm einstellen.`);
-  }
-
-  window.chooseCutLength = function (value) {
-    const cm = Number(value);
-    if (!Number.isFinite(cm) || cm <= 0 || !ws.project) return;
-
-    if (ws.markCount > 0 || ws.cut > 0 || ws.sawOn) {
-      status('Nach Beginn der Markierung bleibt die Länge fest. Für eine andere Länge die Werkstatt neu starten.');
-      return;
-    }
-
-    stopInterval(tapeJob);
-    tapeJob = null;
-
-    Object.assign(ws, {
-      cutLength: cm,
-      tapeReady: false,
-      tapeRetracted: false,
-      ruler: false,
-      rulerParked: false,
-      pencilParked: false,
-      markCount: 0,
-      sawStopReady: false,
-      boardAligned: false
-    });
-
-    ['wsRuler', 'wsPencil'].forEach(id => {
-      cls(id, 'tool-step-ok parked', false);
-      if ($(id)) snapIntoCup($(id));
-      cls(id, 'parked', false);
-    });
-
-    const slider = $('sawStopSlider');
-    if (slider) slider.value = String(cm === 20 ? 21 : 20);
-
-    text('sawTargetValue', `SOLL: ${cm} cm`);
-    text('sawStopValue', `IST: ${slider?.value || 20} cm`);
-    cls('sawStopSystem', 'ready attached', false);
-    cls('wsBoard', 'stop-snapped', false);
-    cls('markGuide', 'ready ruler-target mark-finished', false);
-    cls('tapeCase', 'ready', false);
-    $('markCanvas')?.replaceChildren();
-    style('tapeBlade', 'width', '0');
-    style('tapeHook', 'left', '77px');
-    text('tapeReadout', '0 cm');
-
-    const scale = $('tapeScale');
-    scale?.replaceChildren();
-
-    for (let n = 0; scale && n <= cm; n += 5) {
-      const label = document.createElement('span');
-      label.className = 'tape-number';
-      label.textContent = n;
-      label.style.left = (n * 9) + 'px';
-      scale.appendChild(label);
-    }
-
-    text('chosenLength', `Ziel: ${cm} cm`);
-    all('#cutLengthPicker button').forEach(e => {
-      e.classList.toggle('selected', parseInt(e.textContent, 10) === cm);
-    });
-
-    text('tapeLiveHint', `MAẞBAND: 0 cm / ZIEL ${cm} cm`);
-    text('sawMeasureHint', `SÄGEANSCHLAG: IST ${slider?.value || 20} cm · SOLL ${cm} cm`);
-    woodStage(2);
-    status(`${cm} cm gewählt. Maßband am Metallhaken nach rechts ziehen.`);
-    steps(`3. Maßband bis ${cm} cm herausziehen`);
-  };
-
-  window.updateSawStop = function (value) {
-    const v = Number(value);
-    const sys = $('sawStopSystem');
-    const area = $('woodArea');
-    if (!sys || !area || !Number.isFinite(v)) return;
-
-    if (ws.sawOn || ws.cut > 0 || ws.markCount < 20 ||
-        !ws.rulerParked || !ws.pencilParked) {
-      status('Längenanschlag erst nach Markierung und Werkzeugablage einstellen; nicht während des Schnitts.');
-      return;
-    }
-
-    const a = area.getBoundingClientRect();
-    const s = sys.getBoundingClientRect();
-    const hookX = a.width * 0.56 - v * 9;
-
-    text('sawStopValue', `IST: ${v} cm`);
-    style('sawStopMarker', 'left', (hookX - (s.left - a.left)) + 'px');
-    text('sawMeasureHint', `SÄGEANSCHLAG: IST ${v} cm · SOLL ${ws.cutLength} cm`);
-
-    ws.sawStopReady = !!ws.cutLength && v === ws.cutLength;
-    ws.boardAligned = false;
-    cls('wsBoard', 'stop-snapped', false);
-    cls('sawStopSystem', 'ready attached', ws.sawStopReady);
-    cls('sawStopSystem', 'compact-20', v === 20);
-
-    status(ws.sawStopReady
-      ? `Anschlaghaken steht ${v} cm vom Sägeblatt entfernt. Brett bei AUS anlegen.`
-      : `SOLL ${ws.cutLength || '?'} cm, IST ${v} cm – Säge bleibt gesperrt.`);
-  };
-
-  function retractTape() {
-    if (ws.tapeRetracted) return;
-    ws.tapeRetracted = true;
-    let width = parseFloat($('tapeBlade')?.style.width) || 0;
-
-    tapeJob = every(() => {
-      width = Math.max(0, width - 12);
-      style('tapeBlade', 'width', width + 'px');
-      style('tapeHook', 'left', (77 + width) + 'px');
-      text('tapeReadout', `${Math.round(width / 9)} cm`);
-
-      if (width === 0) {
-        stopInterval(tapeJob);
-        tapeJob = null;
-        cls('tapeCase', 'ready', false);
-        woodStage(5);
-        status('Markierung fertig. Lineal und Bleistift sicher zurücklegen.');
-      }
-    }, 35);
-  }
-
-  function finishMarking() {
-    if (ws.markCount < 20) return;
-    cls('markGuide', 'mark-finished', true);
-    cls('wsPencil', 'brief-guide-done', true);
-
-    const canvas = $('markCanvas');
-    if (canvas && !canvas.querySelector('.final-mark-line')) {
-      const a = $('woodArea').getBoundingClientRect();
-      const g = $('markGuide').getBoundingClientRect();
-      const line = document.createElement('div');
-      line.className = 'mark-segment final-mark-line';
-      line.style.left = (g.left - a.left) + 'px';
-      line.style.top = (g.top - a.top) + 'px';
-      line.style.height = g.height + 'px';
-      canvas.appendChild(line);
-    }
-    retractTape();
-  }
-
-  function wireWood() {
-    const area = $('woodArea');
-    if (!area) return;
-
-    const ruler = $('wsRuler');
-    const pencil = $('wsPencil');
-    const board = $('wsBoard');
-    const saw = $('circularSaw');
-    const hand = $('wsWoodHand');
-    const hook = $('tapeHook');
-    const stop = $('sawStopSystem');
-
-    if (hook) {
-      hook.style.touchAction = 'none';
-      let pointer = null;
-
-      const endTape = e => {
-        if (pointer === null || (e && e.pointerId !== pointer)) return;
-        const id = pointer;
-        pointer = null;
-        try { if (hook.hasPointerCapture(id)) hook.releasePointerCapture(id); } catch (_) {}
-        cls('tapeLiveHint', 'active', false);
-      };
-      cancelInteractions.add(() => endTape());
-
-      hook.addEventListener('pointerdown', e => {
-        if (!visible() || pointer !== null || e.button > 0) return;
-        if (!ws.cutLength || ws.tapeReady) {
-          if (!ws.cutLength) status('Zuerst die gewünschte Länge auswählen.');
-          return;
-        }
-        e.preventDefault();
-        pointer = e.pointerId;
-        hook.setPointerCapture(pointer);
-        cls('tapeLiveHint', 'active', true);
-      });
-
-      hook.addEventListener('pointermove', e => {
-        if (e.pointerId !== pointer) return;
-        const a = area.getBoundingClientRect();
-
-        // Länge bleibt logisch exakt; die Darstellung skaliert bei schmalen Flächen.
-        const target = Math.max(1, Math.min(ws.cutLength * 9, a.width - 170));
-        const width = Math.max(0, Math.min(target, e.clientX - a.left - 122));
-        const live = Math.min(ws.cutLength, Math.round(width / target * ws.cutLength));
-
-        style('tapeBlade', 'width', width + 'px');
-        style('tapeHook', 'left', (77 + width) + 'px');
-        text('tapeReadout', `${live} cm`);
-        text('tapeLiveHint', `MAẞBAND: ${live} cm / ZIEL ${ws.cutLength} cm`);
-
-        all('.tape-number').forEach(label => {
-          label.style.left = (Number(label.textContent) / ws.cutLength * target) + 'px';
-        });
-
-        if (width >= target - Math.min(8, target * 0.03) && !ws.tapeReady) {
-          ws.tapeReady = true;
-          style('tapeBlade', 'width', target + 'px');
-          style('tapeHook', 'left', (77 + target) + 'px');
-          const br = $('tapeBlade').getBoundingClientRect();
-          const x = br.left - a.left + br.width;
-          style('markGuide', 'left', x + 'px', 'important');
-          style('cutProgress', 'left', (x + 2.5) + 'px', 'important');
-          cls('tapeCase', 'ready', true);
-          cls('markGuide', 'ruler-target', true);
-          text('tapeReadout', `${ws.cutLength} cm`);
-          woodStage(3);
-          status('Messung fertig. Lineal aus dem Becher an die blaue Hilfe legen.');
-        }
-      });
-
-      ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(type => {
-        hook.addEventListener(type, endTape);
-      });
-    }
-
-    if (stop) {
-      let pointer = null;
-      let startX = 0;
-      let shift = 0;
-
-      const finishStop = (e, cancelled = false) => {
-        if (pointer === null || (e && e.pointerId !== pointer)) return;
-        const id = pointer;
-        pointer = null;
-        try { if (stop.hasPointerCapture(id)) stop.releasePointerCapture(id); } catch (_) {}
-        if (!cancelled && shift <= -150) window.moveSawStopAside();
-        else if (!ws.stopAside) stop.style.removeProperty('transform');
-      };
-      cancelInteractions.add(() => finishStop(null, true));
-
-      stop.addEventListener('pointerdown', e => {
-        if (e.target.closest('input') || !stop.classList.contains('needs-aside') ||
-            ws.sawOn || pointer !== null || e.button > 0) return;
-        pointer = e.pointerId;
-        startX = e.clientX;
-        shift = 0;
-        stop.setPointerCapture(pointer);
-        e.preventDefault();
-      });
-      stop.addEventListener('pointermove', e => {
-        if (e.pointerId !== pointer) return;
-        shift = Math.min(0, e.clientX - startX);
-        stop.style.setProperty('transform', `translateX(${shift}px)`, 'important');
-      });
-      stop.addEventListener('pointerup', e => finishStop(e));
-      stop.addEventListener('pointercancel', e => finishStop(e, true));
-      stop.addEventListener('lostpointercapture', e => finishStop(e, true));
-    }
-
-    $('sawStopSlider')?.addEventListener('pointerdown', () => {
-      cls('sawMeasureHint', 'active', true);
-      root()?.classList.add('adjusting-saw-measure');
-    });
-    ['pointerup', 'pointercancel', 'blur'].forEach(type => {
-      $('sawStopSlider')?.addEventListener(type, () => {
-        cls('sawMeasureHint', 'active', false);
-        root()?.classList.remove('adjusting-saw-measure');
-      });
-    });
-    // Funktioniert auch ohne Inline-oninput im HTML.
-    $('sawStopSlider')?.addEventListener('input', e => {
-      if (!e.target.hasAttribute('oninput')) window.updateSawStop(e.target.value);
-    });
-
-    drag(ruler, area, null, () => {
-      if (checkParking(ruler) && ws.markCount >= 20) {
-        ws.rulerParked = true;
-        snapIntoCup(ruler);
-        updateParking();
-        return;
-      }
-      if (!ws.tapeReady) {
-        status('Gewählte Länge zuerst vollständig mit dem Maßband messen.');
-        return;
-      }
-
-      const a = area.getBoundingClientRect();
-      const r = ruler.getBoundingClientRect();
-      const g = $('markGuide').getBoundingClientRect();
-
-      if (Math.abs(r.right - g.left) < 120 || Math.abs(r.left - g.left) < 120) {
-        style('wsRuler', 'left', (g.left - a.left - r.width + 6) + 'px', 'important');
-        style('wsRuler', 'top', (g.top - a.top - 38) + 'px', 'important');
-        ws.ruler = true;
-        cls('wsRuler', 'tool-step-ok', true);
-        cls('markGuide', 'ruler-target', false);
-        cls('markGuide', 'ready', true);
-        woodStage(4);
-        status('Lineal eingerastet. Mit dem Bleistift an der Kante markieren.');
-      } else {
-        ws.ruler = false;
-        status('Lineal in die gestrichelte Fläche legen.');
-      }
-    }, hand, {
-      start() { if (ws.markCount < 20) ws.ruler = false; }
-    });
-
-    let lastMark = null;
-    drag(pencil, area, (e, el, a) => {
-      if (!ws.ruler || ws.markCount >= 20) return;
-
-      const g = $('markGuide').getBoundingClientRect();
-      const p = el.getBoundingClientRect();
-      const near = Math.abs((p.left - 34) - (g.left + g.width / 2)) < 100;
-      if (!near) {
-        lastMark = null;
-        el.classList.remove('marking', 'snapped-pencil');
-        return;
-      }
-
-      el.style.setProperty('left', (g.left - a.left + 34 + g.width / 2) + 'px', 'important');
-      el.classList.add('marking', 'snapped-pencil');
-
-      const ratio = Math.max(0, Math.min(1, (e.clientY - g.top) / Math.max(1, g.height)));
-      const current = Math.round(ratio * 19);
-      const from = lastMark === null ? current : lastMark;
-
-      for (let i = Math.min(from, current); i <= Math.max(from, current); i++) {
-        if ($('markCanvas').querySelector(`[data-i="${i}"]`)) continue;
-        const segment = document.createElement('div');
-        segment.className = 'mark-segment';
-        segment.dataset.i = i;
-        segment.style.left = (g.left - a.left) + 'px';
-        segment.style.top = (g.top - a.top + i / 19 * g.height) + 'px';
-        $('markCanvas').appendChild(segment);
-        ws.markCount++;
-      }
-
-      lastMark = current;
-      finishMarking();
-    }, () => {
-      pencil.classList.remove('marking', 'snapped-pencil');
-      lastMark = null;
-      if (checkParking(pencil) && ws.markCount >= 20) {
-        ws.pencilParked = true;
-        snapIntoCup(pencil);
-        updateParking();
-      }
-    }, hand, {
-      cancel() {
-        lastMark = null;
-        pencil.classList.remove('marking', 'snapped-pencil');
-      }
-    });
-
-    let guideOffset = null;
-    const shiftMarks = x => {
-      style('markGuide', 'left', x + 'px', 'important');
-      style('cutProgress', 'left', (x + 2.5) + 'px', 'important');
-      all('.mark-segment').forEach(e => e.style.left = x + 'px');
-    };
-
-    drag(board, area, (e, el) => {
-      const x = parseFloat(el.style.left) + (guideOffset || 0);
-      shiftMarks(x);
-    }, () => {
-      const a = area.getBoundingClientRect();
-      const b = board.getBoundingClientRect();
-      const g = $('markGuide').getBoundingClientRect();
-      const hookX = a.left + a.width * 0.56 - ws.cutLength * 9;
-      const delta = hookX - b.left;
-
-      if (ws.sawStopReady && Math.abs(delta) < 120) {
-        style('wsBoard', 'left', ((parseFloat(board.style.left) || 0) + delta) + 'px', 'important');
-
-        // Markierung auf die tatsächliche Sägeposition bringen.
-        shiftMarks(a.width * 0.56 - g.width / 2);
-        ws.boardAligned = true;
-        cls('wsBoard', 'stop-snapped', true);
-        status('Holzkante am Anschlag. Markierung unter dem Sägeblatt.');
-      } else {
-        status('Linke Holzkante näher an den L-förmigen Anschlaghaken schieben.');
-      }
-      guideOffset = null;
-    }, hand, {
-      start() {
-        guideOffset = $('markGuide').getBoundingClientRect().left -
-          board.getBoundingClientRect().left;
-      },
-      cancel() { guideOffset = null; }
-    });
-
-    let lastChipTime = 0;
-    drag(saw, area, (e, el, a) => {
-      if (!ws.sawOn) return;
-
-      const g = $('markGuide').getBoundingClientRect();
-      const r = el.getBoundingClientRect();
-      const sawTop = parseFloat(el.style.top) || 22;
-
-      // Die Säge bewegt sich auf einer festen vertikalen Bahn.
-      el.style.setProperty('left', (g.left - a.left + g.width / 2 - r.width * 0.62) + 'px', 'important');
-      el.classList.add('cut-aligned', 'saw-track-lock');
-
-      const penetration = Math.max(0, Math.min(100, (sawTop - 22) / 128 * 100));
-      ws.cut = Math.max(ws.cut, penetration);
-      style('cutProgress', 'height', (ws.cut * g.height / 100) + 'px');
-
-      if (penetration > 4 && performance.now() - lastChipTime > 100) {
-        lastChipTime = performance.now();
-        spawnChips(g.left + g.width / 2, Math.min(g.bottom, e.clientY));
-      }
-
-      if (ws.cut >= 99) {
-        ws.cut = 100;
-        style('cutProgress', 'height', g.height + 'px');
-        cls('wsBoard', 'saw-locked', true);
-      }
-    }, () => {
-      returnSaw();
-      if (ws.cut >= 100) {
-        status('Schnitt fertig. Sägekopf ist oben – Säge ausschalten.');
-      }
-    }, hand, {
-      cancel: returnSaw
-    });
-
-    drag($('wastePiece'), area, null, (e, waste) => {
-      if (ws.sawOn || !ws.stopAside || !sawIsUp()) return;
-      const shelf = $('wasteShelf');
-      if (shelf && overlap(waste.getBoundingClientRect(), shelf.getBoundingClientRect())) {
-        ws.wasteStored = true;
-        cls('wastePiece', 'stored', true);
-        cls('wasteShelf', 'ready', true);
-        cls('wsBoard', 'cut-ready', true);
-        cls('circularSaw', 'saw-finished', true);
-        if ($('sawAfterHint')) $('sawAfterHint').className = 'saw-after-hint';
-        status('Restholz sicher im Regal. Fertiges Holz anklicken.');
-      } else {
-        status('Restholz in das markierte Regal legen.');
-      }
-    }, hand);
-
-    board?.addEventListener('click', () => {
-      if (ws.cut < 100 || ws.sawOn) return;
-      if (!ws.wasteStored) {
-        status('Zuerst Anschlag zur Seite schieben und Restholz ins Regal legen.');
-        return;
-      }
-      cls('wsWoodPanel', 'show', false);
-      cls('wsSandPanel', 'show', true);
-      if (!ws.done.wood && !find('.splinter')) buildSplinters();
-      status('Die raue rechte Schnittkante mit dem Schleifklotz glätten.');
-      steps('4. Schnittkante schleifen');
-    });
-  }
-
-  window.toggleWsSaw = function () {
-    // Ausschalten ist nie durch Vorbedingungen blockiert.
-    if (ws.sawOn) {
-      setSawPower(false);
-
-      if (ws.cut >= 100) {
-        if (!sawIsUp()) returnSaw();
-        releaseWaste();
-        status('Säge aus. Anschlag mit der Hand nach links zur Seite schieben.');
-      } else {
-        returnSaw();
-        status('Säge ausgeschaltet. Für die Fortsetzung Brett unverändert lassen.');
-      }
-      return;
-    }
-
-    if (ws.cut >= 100) {
-      status('Schnitt abgeschlossen. Säge bleibt aus.');
-      return;
-    }
-
-    if (!ws.goggles || !ws.ears || !ws.rulerParked || !ws.pencilParked ||
-        ws.markCount < 20 || !ws.sawStopReady || !ws.boardAligned) {
-      status('Säge bleibt aus: Sicherheitsausrüstung, Markierung, Werkzeugablage und Brettausrichtung prüfen.');
-      return;
-    }
-
-    const area = $('woodArea').getBoundingClientRect();
-    const g = $('markGuide').getBoundingClientRect();
-    const saw = $('circularSaw');
-    const width = saw.getBoundingClientRect().width;
-    style('circularSaw', 'left', (g.left - area.left + g.width / 2 - width * 0.62) + 'px', 'important');
-    style('circularSaw', 'top', '22px', 'important');
-    style('circularSaw', 'right', 'auto', 'important');
-    setSawPower(true);
-    if ($('sawStopSlider')) $('sawStopSlider').disabled = true;
-    status('Säge läuft. Sägekopf am Griff langsam absenken.');
-  };
-
-  function releaseWaste() {
-    if (ws.cut < 100 || ws.sawOn) return;
-    const a = $('woodArea').getBoundingClientRect();
-    const g = $('markGuide').getBoundingClientRect();
-    style('wastePiece', 'left', (g.left - a.left + 14) + 'px');
-    style('wastePiece', 'top', '125px');
-    cls('wastePiece', 'show', true);
-    cls('wastePiece', 'safe-to-move', ws.stopAside);
-    cls('sawStopSystem', 'needs-aside', !ws.stopAside);
-    woodStage(6);
-
-    if ($('sawAfterHint')) {
-      $('sawAfterHint').className = 'saw-after-hint show-waste';
-      text('sawAfterHint', 'SÄGE AUS – ANSCHLAG ZUERST ZUR SEITE SCHIEBEN');
-    }
-  }
-
-  window.moveSawStopAside = function () {
-    if (ws.cut < 100 || ws.sawOn || !sawIsUp() || ws.stopAside) return;
-    ws.stopAside = true;
-    cls('sawStopSystem', 'needs-aside attached', false);
-    cls('sawStopSystem', 'aside', true);
-    style('sawStopSystem', 'transform', 'translateX(-230px)', 'important');
-    cls('wastePiece', 'safe-to-move', true);
-    text('sawAfterHint', 'ANSCHLAG WEG – RESTHOLZ FREIGEGEBEN');
-    status('Restholz jetzt in das Regal legen.');
-  };
-
-  function particle(area, className, x, y, lifetime = 800) {
-    if (!area) return;
-    const e = document.createElement('div');
-    e.className = className;
-    e.style.left = x + 'px';
-    e.style.top = y + 'px';
-    e.style.setProperty('--x', (Math.random() * 100 - 50) + 'px');
-    e.style.setProperty('--y', (-10 - Math.random() * 65) + 'px');
-    area.appendChild(e);
-    later(() => e.remove(), lifetime);
-  }
-
-  function spawnChips(x, y) {
-    const area = $('woodArea');
-    const a = area.getBoundingClientRect();
-    for (let i = 0; i < 5; i++) {
-      particle(area, 'wood-chip' + (i < 2 ? ' big-chip' : ''), x - a.left, y - a.top);
-    }
-    particle(area, 'saw-dust-cloud', x - a.left, y - a.top, 950);
-  }
-
-  function buildSplinters() {
-    const area = $('sandingArea');
-    const wood = area?.querySelector('.sand-wood');
-    const layer = $('splinterLayer');
-    if (!area || !wood || !layer) return;
-
-    const a = area.getBoundingClientRect();
-    const w = wood.getBoundingClientRect();
-    layer.replaceChildren();
-    ws.sandCount = 0;
-    style('sandProgressBar', 'width', '0%');
-
-    // Alle Splitter befinden sich an der tatsächlich zu schleifenden Schnittkante.
-    for (let i = 0; i < 64; i++) {
-      const s = document.createElement('div');
-      s.className = 'splinter';
-      s.style.left = (w.right - a.left - 14 + Math.random() * 5) + 'px';
-      s.style.top = (w.top - a.top + 4 + i * (w.height - 8) / 63) + 'px';
-      s.style.transform = `rotate(${80 + Math.random() * 20}deg)`;
-      layer.appendChild(s);
-    }
-  }
-
-  window.selectSandGrit = function (grit, button) {
-    if (![80, 120, 180].includes(Number(grit))) return;
-    all('.sandpaper-sheet').forEach(e => e.classList.remove('active'));
-    button?.classList.add('active');
-    cls('sandBlockV32', 'grit80', Number(grit) === 80);
-    cls('sandBlockV32', 'grit180', Number(grit) === 180);
-    status(`K${grit} eingesetzt. Schleifklotz über die rechte Schnittkante führen.`);
-  };
-
-  function wireSand() {
-    const area = $('sandingArea');
-    drag($('sandBlockV32'), area, (e, el, a) => {
-      if (ws.done.wood) return;
-      const b = el.getBoundingClientRect();
-      let removed = 0;
-
-      all('.splinter:not(.removed)').forEach(s => {
-        if (!overlap(b, s.getBoundingClientRect())) return;
-        s.classList.add('removed');
-        ws.sandCount++;
-        removed++;
-      });
-
-      const total = all('.splinter').length || 64;
-      style('sandProgressBar', 'width', Math.min(100, ws.sandCount / total * 100) + '%');
-
-      if (removed) {
-        particle(area, 'sanding-dust', e.clientX - a.left, e.clientY - a.top);
-        particle(area, 'sanding-chip', e.clientX - a.left, e.clientY - a.top);
-      }
-
-      if (ws.sandCount >= total) {
-        ws.done.wood = true;
-        cls('smoothShine', 'show', true);
-        cls('wsCardWood', 'done', true);
-        cls('wsCardAssemble', 'locked', false);
-        status('Schnittkante glatt. Holzteile zusammenstecken und anschließend montieren.');
-        steps('5. Holzteile zusammenstecken und montieren');
-        later(window.backToWsMenu, 1100);
-      }
-    }, null, $('wsSandHand'), { constrain: true });
-  }
-
-  function crackWoodAt(screw) {
-    const board = find('.screw-board');
-    if (!board || board.classList.contains('cracked')) return;
-    const b = board.getBoundingClientRect();
-    const r = screw.getBoundingClientRect();
-    board.style.setProperty('--crack-x', Math.max(12, Math.min(88, (r.left + r.width / 2 - b.left) / b.width * 100)) + '%');
-    board.style.setProperty('--crack-y', Math.max(3, Math.min(30, (r.top + r.height / 2 - b.top) / b.height * 100)) + '%');
-    board.classList.add('cracked');
-  }
-
-  function cancelScrewJob() {
-    stopTimeout(screwJob);
-    screwJob = null;
-    cls('wsDriver', 'drilling', false);
-    all('.screw.driving').forEach(e => e.classList.remove('driving'));
-    style('screwProgress', 'display', 'none');
-  }
-
-  function wireScrew() {
-    const area = $('screwArea');
-    const driver = $('wsDriver');
-    const zone = $('bitDropZone');
-    const hand = $('wsScrewHand');
-    if (!area || !driver) return;
-
-    let target = null;
-    const cancelDriving = () => {
-      cancelScrewJob();
-      target = null;
-    };
-    cancelInteractions.add(cancelDriving);
-
-    all('.bit-piece').forEach(bit => {
-      bitHomes.set(bit, {
-        parent: bit.parentNode,
-        next: bit.nextSibling,
-        style: bit.style.cssText
-      });
-
-      drag(bit, area, null, () => {
-        if (!zone || !overlap(bit.getBoundingClientRect(), zone.getBoundingClientRect())) return;
-        cancelDriving();
-        all('.bit-piece').forEach(e => e.classList.remove('selected', 'loaded-bit'));
-        ws.bit = bit.dataset.bit;
-        bit.classList.add('selected');
-        cls('wsDriver', 'bit-loaded', ws.bit === 'cross');
-        bit.classList.toggle('loaded-bit', ws.bit === 'cross');
-        status(ws.bit === 'cross'
-          ? 'Kreuz-Bit eingesetzt. Akkuschrauber ruhig an eine gerade eingesetzte Schraube halten.'
-          : 'Dieser Bit passt nicht. Kreuz-Bit einsetzen.');
-      }, hand);
-    });
-
-    drag(driver, area, () => {
-      if (ws.bit !== 'cross' || ws.done.screw || find('.screw-board.cracked')) {
-        cancelDriving();
-        return;
-      }
-
-      const tip = driver.querySelector('.inserted-bit');
-      if (!tip) return;
-      const t = tip.getBoundingClientRect();
-      const tx = t.right;
-      const ty = t.top + t.height / 2;
-
-      const found = all('.screw.placed-screw:not(.done)').find(s => {
-        const r = s.getBoundingClientRect();
-        return Math.hypot(tx - r.left - r.width / 2, ty - r.top - r.height / 2) < 55;
-      }) || null;
-
-      if (found === target) return;
-      cancelDriving();
-      target = found;
-      if (!found) return;
-
-      if (found.classList.contains('wrong-angle')) {
-        crackWoodAt(found);
-        target = null;
-        status('Stopp: Holz an schräger Schraube beschädigt. Schraubstation zurücksetzen.');
-        return;
-      }
-
-      const r = found.getBoundingClientRect();
-      const a = area.getBoundingClientRect();
-      style('screwProgress', 'left', (r.left - a.left - 8) + 'px');
-      style('screwProgress', 'top', (r.top - a.top - 8) + 'px');
-      style('screwProgress', 'display', 'block');
-      cls('wsDriver', 'drilling', true);
-      found.classList.add('driving');
-      status('Akkuschrauber ruhig und gerade halten …');
-
-      screwJob = later(() => {
-        screwJob = null;
-        if (target !== found || !visible() || found.classList.contains('done')) return;
-        found.classList.add('done');
-        found.querySelector('.screw-depth span')?.style.setProperty('width', '100%');
-        cancelDriving();
-        ws.screws++;
-        status(`Schraube ${ws.screws} von 3 eingedreht.`);
-
-        if (ws.screws >= 3) {
-          ws.done.screw = true;
-          cls('wsCardScrew', 'done', true);
-          cls('wsCardPrint', 'locked', false);
-          steps('7. 3D-Druckteil auswählen und drucken');
-          later(window.backToWsMenu, 850);
-        }
-      }, 1200);
-    }, cancelDriving, hand, {
-      constrain: true,
-      cancel: cancelDriving
-    });
-
-    all('.screw').forEach(s => {
-      s.addEventListener('click', () => {
-        if (!s.classList.contains('wrong-angle') || s.classList.contains('done')) return;
-        // Vor dem Schrauben darf eine schiefe Schraube korrigiert werden.
-        s.classList.remove('wrong-angle');
-        s.dataset.angle = '0';
-        s.style.setProperty('--screw-angle', '0deg');
-        status('Schraube gerade ausgerichtet. Jetzt Akkuschrauber ansetzen.');
-      });
-    });
-  }
-
-  window.setScrewAngle = function (value) {
-    const v = Number(value);
-    if (!Number.isFinite(v)) return;
-    ws.currentScrewAngle = v;
-    text('screwAngleReadout', `${v > 0 ? '+' : ''}${v}°`);
-  };
-
-  window.placeLooseScrew = function (n, button) {
-    if (ws.montageStep !== 5 || ws.done.screw || !button ||
-        button.classList.contains('used') || find('.screw-board.cracked')) return;
-
-    const screw = all('.screw').find(e => e.dataset.screw === String(n));
-    if (!screw) return;
-    const angle = ws.currentScrewAngle;
-    screw.dataset.angle = angle;
-    screw.style.setProperty('--screw-angle', angle + 'deg');
-    screw.classList.add('placed-screw');
-    screw.classList.toggle('wrong-angle', Math.abs(angle) > 5);
-    button.classList.add('used');
-
-    status(Math.abs(angle) > 5
-      ? 'Schraube schief. Vor dem Schrauben anklicken und gerade ausrichten.'
-      : `Schraube ${n} gerade eingesetzt. Akkuschrauber ansetzen.`);
-  };
-
-  window.resetScrewStation = function () {
-    if (ws.done.screw) {
-      status('Schraubstation bereits abgeschlossen. Für einen neuen Versuch Werkstatt neu starten.');
-      return;
-    }
-
-    cancelAllInteractions();
-    cancelScrewJob();
-    ws.screws = 0;
-    ws.currentScrewAngle = 0;
-    all('.screw').forEach(s => {
-      s.classList.remove('done', 'placed-screw', 'wrong-angle', 'driving');
-      s.style.removeProperty('--screw-angle');
-      s.dataset.angle = '0';
-      s.querySelector('.screw-depth span')?.style.setProperty('width', '0%');
-    });
-    all('.loose-screw').forEach(e => e.classList.remove('used'));
-    const board = find('.screw-board');
-    board?.classList.remove('cracked');
-    ['--crack-x', '--crack-y'].forEach(p => board?.style.removeProperty(p));
-    removeStyle('wsDriver', ['left', 'top', 'right', 'bottom', '--driver-x', '--driver-y']);
-    if ($('screwAngleSlider')) $('screwAngleSlider').value = '0';
-    text('screwAngleReadout', '0°');
-    cls('wsResetScrew', 'resetting', true);
-    later(() => cls('wsResetScrew', 'resetting', false), 600);
-    status('Station zurückgesetzt. Schrauben gerade einsetzen; eingesetzter Bit bleibt erhalten.');
-  };
-
-  function printConfigLocked() {
-    return ws.printing || ws.printReady || ws.done.print;
-  }
-
-  function printTime(seconds) {
-    const s = Math.max(0, Math.ceil(seconds));
-    return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
-  }
-
-  function screen(lines) {
-    const e = $('printerScreen');
-    if (!e) return;
-    e.replaceChildren();
-    lines.forEach((line, i) => {
-      if (i) e.appendChild(document.createElement('br'));
-      e.appendChild(document.createTextNode(line));
-    });
-  }
-
-  function updatePrint() {
-    const model = models[ws.model]?.[0] || '–';
-    const quality = qualities[ws.quality];
-    const duration = quality ? printTime(quality.seconds) : '--:--';
-
-    text('printSummary', `Modell: ${model} | ${ws.material || '–'} | Farbe: ${ws.color || '–'} | ${quality?.label || '–'} | Dauer ${duration}`);
-    screen([
-      `MODELL: ${model}`,
-      `MATERIAL: ${ws.material || '–'}`,
-      `QUALITÄT: ${quality?.label || '–'}`,
-      `ZEIT: ${duration}`,
-      'STATUS: BEREIT'
-    ]);
-    text('printTimeBadge', `DRUCKZEIT ${duration}`);
-    if ($('wsPrintStart')) {
-      $('wsPrintStart').disabled = !(
-        ws.done.screw && ws.model && ws.color && ws.material && quality
-      ) || printConfigLocked();
-    }
-  }
-
-  window.selectWsModel = function (m) {
-    if (printConfigLocked() || !models[m]) return;
-    ws.model = m;
-    all('.model-card').forEach(e => e.classList.remove('selected'));
-    cls(models[m][1], 'selected', true);
-    if ($('printObject')) $('printObject').className = 'print-object ' + m;
-    updatePrint();
-  };
-
-  window.selectWsColor = function (c) {
-    if (printConfigLocked() || !colors[c]) return;
-    ws.color = c;
-    all('.color-swatch').forEach(e => e.classList.toggle('selected', e.dataset.color === c));
-    style('printObject', '--print-color', colors[c]);
-    updatePrint();
-  };
-
-  window.selectWsMaterial = function (v) {
-    if (printConfigLocked()) return;
-    const select = $('wsMaterial');
-    if (select && ![...select.options].some(o => o.value === v)) return;
-    ws.material = v || null;
-    updatePrint();
-  };
-
-  window.selectWsQuality = function (v) {
-    if (printConfigLocked()) return;
-    ws.quality = qualities[v] ? v : null;
-    updatePrint();
-  };
-
-  window.startWsPrint = function () {
-    if (printConfigLocked() || !ws.done.screw || !models[ws.model] ||
-        !colors[ws.color] || !ws.material || !qualities[ws.quality]) return;
-
-    ws.printing = true;
-    const model = models[ws.model];
-    const quality = qualities[ws.quality];
-    const box = $('printerScreen')?.parentElement;
-    const started = performance.now();
-    const duration = quality.seconds * 1000;
-
-    box?.classList.add('is-printing');
-    cls('printerHead', 'printing', true);
-    all('#wsPrintPanel button,#wsPrintPanel select').forEach(e => e.disabled = true);
-    style('printObject', 'width', model[2] + 'px');
-    style('printObject', 'height', '2px');
-
-    function tickPrint() {
-      const elapsed = performance.now() - started;
-      const ratio = Math.min(1, elapsed / duration);
-      const percent = ratio * 100;
-      const height = Math.max(2, model[3] * ratio);
-      const layer = Math.max(1, Math.ceil(quality.layers * ratio));
-      const remaining = Math.max(0, (duration - elapsed) / 1000);
-      const sweep = (elapsed / 650) % 2;
-      const travel = sweep <= 1 ? sweep : 2 - sweep;
-      const x = 105 + travel * 245;
-
-      style('printerHead', 'left', x + 'px');
-      style('printerHead', 'top', (193 - height) + 'px');
-      style('extrusionLine', 'left', (x + 23) + 'px');
-      style('extrusionLine', 'top', (210 - height) + 'px');
-      style('printProgress', 'width', percent + '%');
-      style('printObject', 'height', height + 'px');
-      text('layerCounter', `SCHICHT ${layer} / ${quality.layers}`);
-      text('printTimeBadge', `RESTZEIT ${printTime(remaining)}`);
-      screen([
-        `MODELL: ${model[0]}`,
-        `MATERIAL: ${ws.material}`,
-        `SCHICHT: ${layer}`,
-        `RESTZEIT: ${printTime(remaining)}`,
-        `STATUS: DRUCKT ${Math.round(percent)}%`
-      ]);
-
-      if (ratio < 1) return;
-
-      stopInterval(printJob);
-      printJob = null;
-      ws.printing = false;
-      cls('printerHead', 'printing', false);
-      box?.classList.remove('is-printing');
-      box?.classList.add('print-finished');
-      text('printTimeBadge', 'DRUCK FERTIG · ABKÜHLEN');
-      screen([`MODELL: ${model[0]}`, `MATERIAL: ${ws.material}`, 'STATUS: ABKÜHLEN']);
-      status('Druck abgeschlossen. Kurze simulierte Abkühlphase abwarten.');
-
-      later(() => {
-        ws.printReady = true;
-        style('wsPrintTake', 'display', 'inline-block');
-        if ($('wsPrintTake')) $('wsPrintTake').disabled = false;
-        text('printTimeBadge', 'FERTIG · ENTNAHME BEREIT');
-        screen([`MODELL: ${model[0]}`, `MATERIAL: ${ws.material}`, 'STATUS: ENTNAHME BEREIT']);
-        status('Bauteil bereit zur Entnahme.');
-      }, 1500);
-    }
-
-    tickPrint();
-    printJob = every(tickPrint, 75);
-  };
-
-  window.takeWsPrint = function () {
-    if (!ws.printReady || ws.done.print) return;
-    ws.printReady = false;
-    ws.done.print = true;
-    style('wsPrintTake', 'display', 'none');
-    cls('wsCardPrint', 'done', true);
-    style('attachPrintBtn', 'display', 'inline-block');
-    cls('printVictory', 'show', true);
-    status(`${models[ws.model][0]} entnommen. Zusatzteil am Holzkörper befestigen.`);
-    steps('8. Gedrucktes Zusatzteil befestigen');
-    later(() => {
-      cls('printVictory', 'show', false);
-      window.backToWsMenu();
-    }, 1700);
-  };
-
-  function assemblySparks(slot) {
-    const fx = $('assemblyFx');
-    const area = $('assemblyArea');
-    if (!slot || !fx || !area) return;
-    const a = area.getBoundingClientRect();
-    const r = slot.getBoundingClientRect();
-
-    for (let i = 0; i < 14; i++) {
-      const spark = document.createElement('i');
-      spark.className = 'assembly-spark';
-      spark.style.left = (r.left - a.left + r.width / 2) + 'px';
-      spark.style.top = (r.top - a.top + r.height / 2) + 'px';
-      spark.style.setProperty('--x', (Math.cos(i / 14 * Math.PI * 2) * 65) + 'px');
-      spark.style.setProperty('--y', (Math.sin(i / 14 * Math.PI * 2) * 45) + 'px');
-      fx.appendChild(spark);
-      later(() => spark.remove(), 800);
-    }
-  }
-
-  function unlockMontage(done, next) {
-    cls(done, 'ready locked', false);
-    cls(done, 'done', true);
-    if (next) {
-      cls(next, 'locked', false);
-      cls(next, 'ready', true);
-    }
-  }
-
-  function setMontageProgress(value) {
-    style('montageProgressBar', 'width', value + '%');
-    text('montageProgressText', `MONTAGE ${value}%`);
-  }
-
-  function finishPuzzleBuild() {
-    if (ws.puzzleFinished || ws.placed < 4) return;
-    ws.puzzleFinished = true;
-
-    // Das Puzzle beendet NICHT die Montage.
-    cls('assemblyLiveBuild', 'puzzle-complete', true);
-    cls('puzzleCompleteFx', 'show', true);
-    text('assemblyProgressText', 'BAUPUZZLE 100% – MONTAGE FOLGT');
-    cls('assemblyMontage', 'show', true);
-    cls('assemblyArea', 'dowel-step', true);
-    status('Grundform steht. Beide Holzdübel einsetzen, danach Leim, Hammer, Winkel und Zwinge verwenden.');
-    steps('5. Werkstück vollständig montieren');
-    later(() => cls('puzzleCompleteFx', 'show', false), 1600);
-  }
-
-  window.insertAssemblyDowel = function (el) {
-    if (ws.placed < 4 || ws.montageStep !== 0 ||
-        !el?.classList.contains('dowel-hole') || el.classList.contains('filled')) return;
-    el.classList.add('filled');
-    assemblySparks(el);
-    ws.dowels++;
-    setMontageProgress(ws.dowels * 10);
-    status(`Holzdübel ${ws.dowels} von 2 eingesetzt.`);
-
-    if (ws.dowels >= 2) {
-      ws.montageStep = 1;
-      cls('assemblyArea', 'dowel-step', false);
-      unlockMontage('toolDowel', 'toolGlue');
-      status('Beide Holzdübel sitzen. Holzleim dünn auftragen.');
-    }
-  };
-
-  window.startMontageTool = function (tool) {
-    if (ws.placed < 4 || ws.montageStep >= 5) return;
-
-    if (tool === 'dowel' && ws.montageStep === 0) {
-      const hole = find('.dowel-hole:not(.filled)');
-      if (hole) window.insertAssemblyDowel(hole);
-      return;
-    }
-
-    if (tool === 'glue' && ws.montageStep === 1) {
-      cls('assemblyGlue', 'show', true);
-      ws.montageStep = 2;
-      setMontageProgress(40);
-      unlockMontage('toolGlue', 'toolHammer');
-      status('Holzleim aufgetragen. Drei kontrollierte Gummihammer-Schläge ausführen.');
-      return;
-    }
-
-    if (tool === 'hammer' && ws.montageStep === 2) {
-      const hammer = $('assemblyHammerVisual');
-      // Laufende Schlaganimation verhindert hektische Mehrfachklicks.
-      if (hammer?.classList.contains('hit')) return;
-
-      ws.hammerHits++;
-      if (hammer) {
-        hammer.classList.remove('hit');
-        void hammer.offsetWidth;
-        hammer.classList.add('hit');
-      }
-      cls('assemblyLiveBuild', 'hammered', true);
-      later(() => {
-        cls('assemblyLiveBuild', 'hammered', false);
-        cls('assemblyHammerVisual', 'hit', false);
-      }, 420);
-
-      status(`Gummihammer: Schlag ${ws.hammerHits} von 3.`);
-      if (ws.hammerHits >= 3) {
-        ws.montageStep = 3;
-        setMontageProgress(60);
-        unlockMontage('toolHammer', 'toolAngle');
-      }
-      return;
-    }
-
-    if (tool === 'angle' && ws.montageStep === 3) {
-      cls('angleBadge', 'show', true);
-      ws.montageStep = 4;
-      setMontageProgress(80);
-      unlockMontage('toolAngle', 'toolClamp');
-      status('Anschlagwinkel geprüft. Werkstück mit der Zwinge festspannen.');
-      return;
-    }
-
-    if (tool === 'clamp' && ws.montageStep === 4) {
-      cls('assemblyLiveBuild', 'clamped', true);
-      ws.montageStep = 5;
-      setMontageProgress(100);
-      unlockMontage('toolClamp', null);
-      cls('wsCardScrew', 'locked', false);
-      status('Werkstück festgespannt. Jetzt mit Akkuschrauber verschrauben.');
-      steps('6. Kreuz-Bit einsetzen und Körper verschrauben');
-      later(window.backToWsMenu, 1300);
-      return;
-    }
-
-    status('Zuerst den markierten Montageschritt ausführen.');
-  };
-
-  function wireAssembly() {
-    const area = $('assemblyArea');
-    all('.part').forEach(part => {
-      drag(part, area, null, () => {
-        if (part.classList.contains('placed')) return;
-        const slot = all('.snap-slot').find(e => e.dataset.slot === part.dataset.part);
-        if (!slot || slot.classList.contains('filled')) return;
-
-        const r = part.getBoundingClientRect();
-        const s = slot.getBoundingClientRect();
-        const cx = r.left + r.width / 2;
-        const cy = r.top + r.height / 2;
-
-        if (cx > s.left && cx < s.right && cy > s.top && cy < s.bottom) {
-          part.classList.add('snap-fly', 'placed');
-          part.dataset.placed = '1';
-          slot.classList.add('filled');
-          slot.textContent = '✓ ' + slot.textContent.replace(/^✓\s*/, '');
-
-          const liveClass = {
-            base: 'build-base',
-            side1: 'build-left',
-            side2: 'build-right',
-            back: 'build-back'
-          }[part.dataset.part];
-          $('assemblyLiveBuild')?.querySelector('.' + liveClass)?.classList.add('built');
-          assemblySparks(slot);
-          ws.placed++;
-
-          const percent = ws.placed * 25;
-          style('assemblyProgressBar', 'width', percent + '%');
-          text('assemblyProgressText', `BAUFORTSCHRITT ${percent}%`);
-          status(`Teil eingerastet – ${ws.placed} von 4.`);
-
-          if (ws.placed === 4) {
-            if ($('assembledProduct')) {
-              $('assembledProduct').className = 'assembled-product show ' + ws.project;
-            }
-            finishPuzzleBuild();
-          }
-        } else {
-          part.classList.add('wrong-part');
-          later(() => part.classList.remove('wrong-part'), 450);
-          status('Passende leuchtende Bauform suchen.');
-        }
-      }, null, {
-        guard: () => ws.done.wood
-      });
-    });
-  }
-
-  window.attachPrintedPart = function () {
-    if (ws.placed < 4 || ws.montageStep !== 5 ||
-        !ws.done.wood || !ws.done.screw || !ws.done.print || ws.done.assemble) {
-      status('Zuerst Holz bearbeiten, vollständig montieren, verschrauben und Druckteil entnehmen.');
-      return;
-    }
-
-    ws.done.assemble = true;
-    cls('wsCardAssemble', 'done', true);
-    all('.ws-panel').forEach(e => e.classList.remove('show'));
-    style('wsMenu', 'display', 'none');
-    cls('wsFinalDisplay', 'show', true);
-
-    const names = {
-      stool: 'Dein Mini-Werkstatthocker',
-      holder: 'Dein Stiftehalter',
-      box: 'Deine Mini-Holzkiste'
-    };
-    text('wsFinalText', `${names[ws.project]} ist fertig – inklusive ${models[ws.model][0]}.`);
-    status('Werkstück erfolgreich fertiggestellt!');
-    steps('9. Sicherheitsquiz abschließen');
-  };
-
-  window.startWsQuiz = function () {
-    if (!ws.done.assemble) return;
-    quizBusy = false;
-    ws.quiz = 0;
-    cls('wsFinalDisplay', 'show', false);
-    cls('wsQuiz', 'show', true);
-    renderQuiz();
-  };
-
-  function renderQuiz() {
-    const q = quiz[ws.quiz];
-    const box = $('wsQuizOptions');
-    if (!q || !box) return;
-    quizBusy = false;
-    text('wsQuizProgress', `Frage ${ws.quiz + 1} von ${quiz.length}`);
-    text('wsQuizQuestion', q.q);
-    box.replaceChildren();
-
-    q.a.forEach((value, index) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.textContent = value;
-      b.addEventListener('click', () => answerQuiz(index, b));
-      box.appendChild(b);
-    });
-  }
-
-  function answerQuiz(index, button) {
-    if (quizBusy) return;
-    const q = quiz[ws.quiz];
-    if (!q) return;
-
-    if (index !== q.c) {
-      button.style.background = '#fee2e2';
-      status('Nicht ganz. Überlege noch einmal.');
-      return;
-    }
-
-    quizBusy = true;
-    button.style.background = '#dcfce7';
-    all('#wsQuizOptions button').forEach(e => e.disabled = true);
-
-    later(() => {
-      ws.quiz++;
-      if (ws.quiz >= quiz.length) {
-        cls('wsQuiz', 'show', false);
-        status('Werkstatt erfolgreich abgeschlossen.');
-        steps('✅ Werkstatt abgeschlossen');
-        later(window.closeWorkshop, 900);
-      } else {
-        renderQuiz();
-      }
-    }, 500);
-  }
-
-  function initialize() {
-    if (initialized) return true;
-    if (!root()) {
-      console.error('Werkstatt: #workshopOverlay fehlt.');
-      return false;
-    }
-
-    initialized = true;
-
-    // TextContent statt HTML-Strings für variable Bildschirmtexte.
-    if ($('printerScreen')) $('printerScreen').style.whiteSpace = 'pre-line';
-
-    wireWood();
-    wireSand();
-    wireScrew();
-    wireAssembly();
-
-    document.addEventListener('keydown', e => {
-      if (e.key === 'Escape' && visible()) {
-        e.preventDefault();
-        window.closeWorkshop();
-      }
-    });
-
-    window.addEventListener('blur', () => {
-      cancelAllInteractions();
-      if (ws.sawOn) {
-        setSawPower(false);
-        returnSaw();
-        if (ws.cut >= 100) releaseWaste();
-      }
-    });
-
-    document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) return;
-      cancelAllInteractions();
-      if (ws.sawOn) {
-        setSawPower(false);
-        returnSaw();
-        if (ws.cut >= 100) releaseWaste();
-      }
-    });
-
-    window.addEventListener('message', e => {
-      if (
-        window.parent === window ||
-        e.source !== window.parent ||
-        e.origin !== location.origin ||
-        !e.data
-      ) return;
-
-      if (e.data.type === 'werkstatt-open') window.openWorkshop();
-      if (e.data.type === 'werkstatt-close') window.closeWorkshop();
-    });
-
-    if (window.parent !== window) {
-      window.parent.postMessage({ type: 'werkstatt-ready' }, location.origin);
-    }
-
-    return true;
-  }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', initialize, { once: true });
-  } else {
-    initialize();
-  }
+  await Promise.all([loadOriginalTools(),details.load('tape'),loadSchoolSign(),preparation]);
+  $('#ws3Loading').remove();initialized=true;sync();resize();welcome();preflight.remove();if(requested)open();raf=requestAnimationFrame(frame);
+ }catch(error){console.error('3D-Werkstatt:',error);root.innerHTML='<div class="ws3-modal"><section class="ws3-dialog"><h2>Die 3D-Ansicht konnte nicht starten.</h2><p>Bitte über den lokalen HTTP-Server öffnen. WebGL 2 und Hardwarebeschleunigung müssen verfügbar sein. Prüfe, ob der vollständige Ordner kopiert wurde.</p><p>Details stehen in der Browser-Konsole.</p></section></div>';root.style.display='block';message('werkstatt-ready');}}
+ boot();
 })();
