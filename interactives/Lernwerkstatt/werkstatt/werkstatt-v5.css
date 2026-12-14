@@ -1,0 +1,191 @@
+@import url('./werkstatt-v4.css');
+.ws3-turn-hint{pointer-events:auto;touch-action:none;cursor:grab;user-select:none;border:2px solid #b68b49;border-radius:50%;background:#fff3d8e8;line-height:1;font-family:system-ui;box-shadow:0 2px 12px #352a1930}
+.ws3-turn-hint:active{cursor:grabbing;background:#ffe5af}
+.ws5-release{position:absolute;z-index:6;bottom:110px;right:15px;touch-action:none;background:#fff0d4;border:2px solid #a87c40;font-size:12px;padding:10px 14px}
+.ws5-release:active{background:#e8c58d}
+.ws5-release[hidden]{display:none!important}
+
+.ws9-instruction {
+  position: absolute;
+  z-index: 5;
+  top: 62px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(86%, 34rem);
+  box-sizing: border-box;
+  padding: .48rem .86rem;
+  color: #fffaf0;
+  background: #223631ed;
+  border: 1px solid #82d8c744;
+  border-left: 3px solid #62dfcb;
+  border-radius: .55rem;
+  font: 600 clamp(.76rem, 1.6vw, .96rem)/1.35 system-ui, sans-serif;
+  text-align: center;
+  pointer-events: none;
+}
+.ws9-control {
+  outline: 2px solid #62dfcb;
+  outline-offset: 3px;
+  animation: ws9-control-pulse 1.65s ease-in-out infinite;
+}
+.ws9-instruction[hidden] {display: none}
+@keyframes ws9-control-pulse {
+  0%, 60%, 100% {outline-color: transparent}
+  12%, 35% {outline-color: #62dfcb}
+}
+@media (max-width: 640px) {.ws9-instruction {top: 71px}}
+@media (prefers-reduced-motion: reduce) {.ws9-control {animation: none}}
+
+.ws12-placement {
+  position: absolute;
+  z-index: 4;
+  transform: translate(-50%, .32rem);
+  border: 1px solid #ffd47b;
+  border-radius: .32rem;
+  padding: .23rem .55rem;
+  background: #282520ed;
+  color: #ffe4a8;
+  font: 600 clamp(.72rem, 1.3vw, .84rem)/1.2 system-ui, sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.ws12-placement[hidden] {display: none}
+
+.ws13-preview {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .6rem;
+  margin-top: .55rem;
+}
+.ws13-preview figure {
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid #d5d9cd;
+  border-radius: .45rem;
+  background: #fcfaf2;
+}
+.ws13-preview svg {
+  display: block;
+  width: 100%;
+  height: clamp(35px, 7vh, 58px);
+}
+.ws13-preview figcaption {
+  display: grid;
+  gap: .16rem;
+  padding: .36rem .46rem .43rem;
+  color: #3a514d;
+  font: .71rem/1.26 system-ui, sans-serif;
+}
+.ws13-preview strong {font-size: .73rem}
+.ws13-preview svg {background: #ebeee5}
+@media (max-width: 720px) {
+  .ws13-preview {gap: .35rem}
+  .ws13-preview figcaption {padding: .28rem; font-size: .62rem}
+  .ws13-preview strong {font-size: .64rem}
+}
+
+.ws15-school-preview {
+  width: clamp(100px, 13vw, 157px);
+  aspect-ratio: 36 / 19;
+  object-fit: cover;
+  border: 1px solid #bbb7aa;
+  border-radius: .4rem;
+  align-self: center;
+}
+.ws15-school-preview[hidden] {display: none}
+
+.ws3-printcontrols [data-filament-color][hidden] {display: none}
+
+.ws3-preflight h1 {
+  margin: 0;
+  color: #34443b;
+  font-size: clamp(2rem, 5vw, 2.85rem);
+  letter-spacing: -.045em;
+}
+.ws3-preflight p {margin: .5rem 0 1.25rem}
+.ws3-thinload {
+  position: relative;
+  width: min(215px, 70vw);
+  height: 4px;
+  margin: 0 auto;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #cccab9;
+}
+.ws3-thinload::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  border-radius: inherit;
+  background: #637949;
+  animation: ws21-preparing 1.4s ease-in-out infinite alternate;
+}
+@keyframes ws21-preparing {
+  from {transform: translateX(0)}
+  to {transform: translateX(150%)}
+}
+.ws21-welcome-card {
+  display: grid;
+  grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr);
+  width: min(920px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  border: 1px solid #fff9;
+  border-radius: 14px;
+  background: #f6f2e9;
+  box-shadow: 0 18px 70px #312c2525;
+}
+.ws21-welcome-photo {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: cover;
+  object-position: 34% center;
+}
+.ws21-welcome-copy {padding: clamp(18px, 4vw, 44px)}
+.ws21-welcome-copy .ws3-safety-logo {
+  width: 54px;
+  height: 54px;
+  margin-bottom: .8rem;
+}
+.ws21-welcome-copy h2 {
+  margin: 0 0 1.1rem;
+  color: #34443b;
+  font-size: clamp(1.65rem, 3.25vw, 2.6rem);
+  font-weight: 690;
+  letter-spacing: -.035em;
+  line-height: 1.06;
+}
+.ws21-entry-actions,
+.ws21-safety-card .ws21-entry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem;
+  margin-top: 1rem;
+}
+.ws21-entry-actions .ws3-btn {font-size: .79rem}
+.ws21-safety-card {height: auto; max-height: 100%}
+.ws21-safety-card .ws3-person-photo {
+  align-items: center;
+  min-height: 0;
+}
+.ws21-safety-card .ws4-photo-window {
+  width: min(100%, 244px, max(90px, calc((100dvh - 100px) * .666)));
+}
+.ws21-safety-card .ws3-safety-text {justify-content: safe center}
+.ws21-safety-card .ws3-photo-gear {margin: .65rem 0 .4rem}
+.ws21-safety-card .ws3-safety-status {margin: .45rem 0 .65rem}
+@media (max-width: 600px) {
+  .ws21-welcome-card {grid-template-columns: minmax(0, 1fr)}
+  .ws21-welcome-photo {height: clamp(88px, 19dvh, 154px); object-position: center 57%}
+  .ws21-welcome-copy {padding: 16px}
+  .ws21-welcome-copy .ws3-safety-logo {width: 42px; height: 42px; margin-bottom: .45rem}
+  .ws21-welcome-copy h2 {margin-bottom: .65rem}
+  .ws21-entry-actions {margin-top: .7rem}
+}
+@media (prefers-reduced-motion: reduce) {
+  .ws3-thinload::after, .ws21-safety-card .ws4-photo-window img {animation: none; transition: none}
+}
