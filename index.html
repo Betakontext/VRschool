@@ -363,19 +363,39 @@
                 position="0 1.2 -2.0"
                 rotation="0 0 0">
 
-          <!-- 3D Modelle: -->
-          <!-- Woodman -->
-          <a-entity id="woodman" gltf-model="https://raw.githubusercontent.com/Betakontext/VRschool/V3_2_C/interactives/glb/Woodman.glb"
-                    position="3 0.3 5.7" rotation="0 110 0" scale="0.8 0.8 0.8" visible="false"></a-entity>
 
-          <a-box id="woodman-trigger" class="link"
-                 position="3 0.3 5.7" rotation="0 110 0"
-                 width="1.2" height="1.2" depth="0.5"
-                 material="opacity: 0; transparent: true; depthWrite: false"></a-box>
+          <!-- 3D Modelle: -->
+
+          <!-- Woodman -->
+          <a-entity position="3 -0.6 2.7" rotation="0 -90 0">
+
+              <!-- Dauerhaft sichtbar, solange das Werkstatt-Panel sichtbar ist -->
+              <a-entity
+                  id="woodman"
+                  gltf-model="./interactives/glb/Woodman.glb"
+                  position="0 0 0"
+                  rotation="0 -30 0"
+                  scale="0.8 0.8 0.8"
+                  visible="true">
+              </a-entity>
+
+              <!-- Unsichtbare Hover-Fläche -->
+              <a-box
+                  id="woodman-trigger"
+                  class="link"
+                  position="0 0 0"
+                  width="1.2"
+                  height="1.5"
+                  depth="0.8"
+                  material="opacity: 0; transparent: true; depthWrite: false">
+              </a-box>
+
+          </a-entity>
+
 
 
           <!-- Standbohrmaschine -->
-          <a-entity id="standbohrmaschine" gltf-model="https://raw.githubusercontent.com/Betakontext/VRschool/V3_2_C/interactives/glb/Standbohrmaschine.glb"
+          <a-entity id="standbohrmaschine" gltf-model="./interactives/glb/Standbohrmaschine.glb"
                     position="3 0.3 5.7" rotation="0 110 0" scale="0.8 0.8 0.8" visible="false"></a-entity>
           <a-box id="standbohr-trigger" class="link"
                  position="3 0.3 5.7" rotation="0 110 0"
@@ -383,7 +403,7 @@
                  material="opacity: 0; transparent: true; depthWrite: false"></a-box>
 
           <!-- Akkuschrauber -->
-          <a-entity id="akkuschrauber" gltf-model="https://raw.githubusercontent.com/Betakontext/VRschool/V3_2_C/interactives/glb/Akkuschrauber.glb"
+          <a-entity id="akkuschrauber" gltf-model="./interactives/glb/Akkuschrauber.glb"
                     position="2.0 -0.2 -2.7" rotation="0 150 0" scale="0.55 0.55 0.55" visible="false"></a-entity>
           <a-box id="akkuschrauber-trigger" class="link"
                  position="2 0.2 -2.7" rotation="0 150 0"
@@ -861,58 +881,97 @@
             const model = document.getElementById(modelId);
             if (!trigger || !model) return;
 
-            const object = model.object3D;
+            // Bei erneutem Einrichten alte Listener und Animation entfernen.
+            trigger._hoverToTurnCleanup?.();
+
             const THREE = AFRAME.THREE;
-            const localZ = new THREE.Vector3(0, 0, 1);
+            const object = model.object3D;
+            const panel = model.closest('[id^="panel-"]');
+            const localY = new THREE.Vector3(0, 1, 0);
             const turn = new THREE.Quaternion();
 
             let homeRotation = null;
             let frameId = null;
             let startTime = 0;
 
+            // Sichtbar innerhalb des aktiven Raum-Panels.
+            // Ein unsichtbares Elternpanel blendet es weiterhin vollständig aus.
+            model.setAttribute('visible', true);
+
+            function panelIsVisible() {
+                return !panel || panel.getAttribute('visible') === true;
+            }
+
+            function stopTurn() {
+                if (frameId !== null) {
+                    cancelAnimationFrame(frameId);
+                    frameId = null;
+                }
+
+                if (homeRotation) {
+                    object.quaternion.copy(homeRotation);
+                }
+            }
+
             function animate(time) {
+                if (!panelIsVisible()) {
+                    stopTurn();
+                    return;
+                }
+
                 const seconds = (time - startTime) / 1000;
                 const angle = THREE.MathUtils.degToRad(
-                    seconds * degreesPerSecond
+                    (seconds * degreesPerSecond) % 360
                 );
 
-                turn.setFromAxisAngle(localZ, angle);
-
-                // Rechtsseitige Multiplikation: Rotation um die lokale Z-Achse.
+                turn.setFromAxisAngle(localY, angle);
                 object.quaternion.copy(homeRotation).multiply(turn);
 
                 frameId = requestAnimationFrame(animate);
             }
 
             function startTurn() {
-                if (frameId !== null) return;
+                if (frameId !== null || !panelIsVisible()) return;
 
-                // Aktuelle Ausrichtung als Ausgangsausrichtung merken.
                 homeRotation = object.quaternion.clone();
                 startTime = performance.now();
                 frameId = requestAnimationFrame(animate);
             }
 
-            function stopTurn() {
-                if (frameId === null) return;
+            function onPanelChanged(event) {
+                if (event.detail.name === 'visible' && !panelIsVisible()) {
+                    stopTurn();
+                }
+            }
 
-                cancelAnimationFrame(frameId);
-                frameId = null;
-                object.quaternion.copy(homeRotation);
+            function onModelError(event) {
+                console.error(
+                    '3D-Modell konnte nicht geladen werden:',
+                    model.getAttribute('gltf-model'),
+                    event.detail
+                );
             }
 
             trigger.addEventListener('mouseenter', startTurn);
             trigger.addEventListener('mouseleave', stopTurn);
+            panel?.addEventListener('componentchanged', onPanelChanged);
+            model.addEventListener('model-error', onModelError);
             window.addEventListener('blur', stopTurn);
 
-            // Optional aufrufen, wenn das Modell später entfernt wird.
-            return function cleanup() {
+            function cleanup() {
                 stopTurn();
                 trigger.removeEventListener('mouseenter', startTurn);
                 trigger.removeEventListener('mouseleave', stopTurn);
+                panel?.removeEventListener('componentchanged', onPanelChanged);
+                model.removeEventListener('model-error', onModelError);
                 window.removeEventListener('blur', stopTurn);
-            };
+                delete trigger._hoverToTurnCleanup;
+            }
+
+            trigger._hoverToTurnCleanup = cleanup;
+            return cleanup;
         }
+
 
 
 
@@ -926,7 +985,19 @@
             '3 0.3 5.7', '0 110 0', '0.8 0.8 0.8',
             '1.3 0.0 2.5', '0 150 360', '0.7 0.7 0.7');
 
-        hoverToTurn('woodman-trigger', 'woodman', 90);
+        {
+            const scene = document.querySelector('a-scene');
+            const initWoodman = () => {
+                hoverToTurn('woodman-trigger', 'woodman', 90);
+            };
+
+            if (scene.hasLoaded) {
+                initWoodman();
+            } else {
+                scene.addEventListener('loaded', initWoodman, { once: true });
+            }
+        }
+
 
 
 
