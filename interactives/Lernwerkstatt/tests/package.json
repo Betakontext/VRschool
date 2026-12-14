@@ -1,1 +1,0 @@
-{"private":true,"type":"module","scripts":{"test":"node kern-test.mjs && node --experimental-vm-modules board-test.mjs"},"devDependencies":{"linkedom":"0.18.12"}}
