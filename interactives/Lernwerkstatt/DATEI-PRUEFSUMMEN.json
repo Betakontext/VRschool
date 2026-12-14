@@ -1,0 +1,214 @@
+{
+  "LIESMICH-3D.md": {
+    "bytes": 9763,
+    "sha256": "1e696ccadff190cfa37031e406c8068e9681dcb1a9ba09664c9ea60544168ae9"
+  },
+  "PRUEFPROTOKOLL.md": {
+    "bytes": 8147,
+    "sha256": "73b456b28ab3c209606a3d776026f9703b9e9ca45ffd37c00e71180fc85eb7c3"
+  },
+  "START-WINDOWS.bat": {
+    "bytes": 330,
+    "sha256": "1337cfefd7477c9ef1a6bc1a909a82f6526fef7eeb11ab7d55932cf1ccf58f26"
+  },
+  "start_werkstatt.py": {
+    "bytes": 1107,
+    "sha256": "c0db974532148fde3e181b30f3ccb21604f42a2f1301d52e420ee7a2f55a52ba"
+  },
+  "tests/board-test.mjs": {
+    "bytes": 12243,
+    "sha256": "4c3b0ced1581c854477c618e37cad81db1aa042d44e584355ca23a11dafb7a9d"
+  },
+  "tests/interaktion-test.mjs": {
+    "bytes": 21107,
+    "sha256": "a13954f46e263e5563680fddd788eee35092ed542075e6239d4a184e7a1eda06"
+  },
+  "tests/kern-test.mjs": {
+    "bytes": 5390,
+    "sha256": "a0c361c7f370159eff7af615ab5abcfaaa4ff8730c6704787fc6bf655962e93a"
+  },
+  "tests/package.json": {
+    "bytes": 163,
+    "sha256": "3b2e80b0ae04b86c331df164795e88d4c7023d681b65be49946bde0fbe5af403"
+  },
+  "tests/regression-test.mjs": {
+    "bytes": 7326,
+    "sha256": "1f32fa1a4c96aae624f6fca516ba84a696bfcb38bd0c9dea49a5cba323d99a2b"
+  },
+  "werkstatt-loader.js": {
+    "bytes": 7490,
+    "sha256": "dd04ef3cca519aeac6a638636e6a58a40433fa82e1776a03e146175df1feaadd"
+  },
+  "werkstatt-scene.js": {
+    "bytes": 1473,
+    "sha256": "85fe05bf356e3bfd966acb005578f52981177cedca07a2736d3254053cd8d078"
+  },
+  "werkstatt/assets/3D-QUELLEN.md": {
+    "bytes": 7329,
+    "sha256": "cef470377ba45ad80fdb857aab292a156caf76efd431ec2586a23aeecc399c0e"
+  },
+  "werkstatt/assets/BILDQUELLEN.md": {
+    "bytes": 2221,
+    "sha256": "8e6824ccc8fda1462df9d58a1ce923aa523b3e010afb8b3c32edc2c829069385"
+  },
+  "werkstatt/assets/BufferGeometryUtils.js": {
+    "bytes": 31780,
+    "sha256": "3de832095679e56578beddf70f3e90846a47ec8a886fa8eb21c973cdaef88922"
+  },
+  "werkstatt/assets/GLTFLoader.js": {
+    "bytes": 110278,
+    "sha256": "458b025b12213713958b07012b48aa5e84aebb562c92cfe53ea82d41bda2fd42"
+  },
+  "werkstatt/assets/Holzbohle_Textur.jpg": {
+    "bytes": 51988,
+    "sha256": "9d30236a536fd9918485616d92b93f4256851cd179cc25b902ca794f0775c58e"
+  },
+  "werkstatt/assets/Quinoa-Schule-3D-Druck.stl": {
+    "bytes": 707884,
+    "sha256": "1eddcb493b72fe7f10fd212cd2211301d4c97c07ac9cf495e7c3e78c855fae86"
+  },
+  "werkstatt/assets/Quinoa-Schule-3D-Vorschau.webp": {
+    "bytes": 16542,
+    "sha256": "cc986a2696ef21421fa442d50cd8b63dce15463694eb7ac247dbdc025efb9dfc"
+  },
+  "werkstatt/assets/THREE-LICENSE.txt": {
+    "bytes": 1081,
+    "sha256": "4c40a1ef62450b857c3b2aaf294936304cd552d965fbcd9d32d4c5bcf4ba4454"
+  },
+  "werkstatt/assets/akkuschrauber-foto.jpg": {
+    "bytes": 111595,
+    "sha256": "2e5577996fd5ed4969fa75bc879383cd0e5e488c448c17494e0877f91c3ff28a"
+  },
+  "werkstatt/assets/drill.glb": {
+    "bytes": 500116,
+    "sha256": "fe2f8a35291d0602f9513eb7b5d650ddbd8d7611d63299cb3bcddaeb09184417"
+  },
+  "werkstatt/assets/drucker-foto.jpg": {
+    "bytes": 56340,
+    "sha256": "bb7aba2fda0e3fda862705c1706a04ceb3c3e2f0f64ae53d79965109d9d1ed1d"
+  },
+  "werkstatt/assets/fenster-schulgarten.jpg": {
+    "bytes": 178728,
+    "sha256": "810807b4522e28cabe32f87c396835438e3de5bf0db78f9418160c33b4d2061f"
+  },
+  "werkstatt/assets/fenster-schulhof.jpg": {
+    "bytes": 140565,
+    "sha256": "d662fed778ae01838770c28c6d8006d9695aaa0d428ae93d20b85f2257ecc79b"
+  },
+  "werkstatt/assets/floor-color.jpg": {
+    "bytes": 776097,
+    "sha256": "6db84a6d87dc50508b9d134d6fbd2b7e876b8081a5f43a118a249ca18de73af5"
+  },
+  "werkstatt/assets/floor-normal.jpg": {
+    "bytes": 192757,
+    "sha256": "fcda391b57a816d646ae15544688be53790478da5cd48dbe514b3c6901415e61"
+  },
+  "werkstatt/assets/hammer.glb": {
+    "bytes": 1885324,
+    "sha256": "89cdee2201d36db1c66bfe23bd41031007a55c76675a44497495843bafd388ea"
+  },
+  "werkstatt/assets/handsaw.glb": {
+    "bytes": 2478296,
+    "sha256": "d74563ec83d4701c053cce421c77f4fb4a36907e3653d38143fde21b3167c42d"
+  },
+  "werkstatt/assets/oak-color.jpg": {
+    "bytes": 577314,
+    "sha256": "5107c0400b3ceb551b2d9d3200460efc0509b543dca04be891a49869795d6ed7"
+  },
+  "werkstatt/assets/oak-normal.jpg": {
+    "bytes": 278961,
+    "sha256": "f933166a6a3d3dff1dc671b4b93a3a19598c798b621f65bfe5d9bb37ab437ee4"
+  },
+  "werkstatt/assets/quinoa-bildung-logo.png": {
+    "bytes": 7997,
+    "sha256": "26fe50ef4a4a21865198bdce30b7cf208d03b6b2be301d34c5080d58a000a5e6"
+  },
+  "werkstatt/assets/safety-person.jpg": {
+    "bytes": 144994,
+    "sha256": "da4c4d873786357d1728c5d9d0d39ed203623ce7656baff86ab6e2d7a520c216"
+  },
+  "werkstatt/assets/safety-stages.png": {
+    "bytes": 2252914,
+    "sha256": "afc8c0b345ef8767631c7e94821fadd43b360608e07536e4126cf5f32465c881"
+  },
+  "werkstatt/assets/saw-hand-photo.jpg": {
+    "bytes": 94866,
+    "sha256": "d182f9548837fe55394861c4d55994d016105ce026c0a7277f0d1ff34d00a7b1"
+  },
+  "werkstatt/assets/saw-power-photo.jpg": {
+    "bytes": 1554020,
+    "sha256": "0ed94c2e10bbe02b15ecc1304faf76de893664877ed9819e908445402706d5a1"
+  },
+  "werkstatt/assets/studio-light.jpg": {
+    "bytes": 2846975,
+    "sha256": "64ffd7b36829f429556fac1c4e1886bd173529de87d9cecd1e2a6258b076749f"
+  },
+  "werkstatt/assets/tape.glb": {
+    "bytes": 445000,
+    "sha256": "5f749bc436aaa8f81649bf62d941036dbe45bee98988be159aa64408b30cad49"
+  },
+  "werkstatt/assets/three.module.js": {
+    "bytes": 1314681,
+    "sha256": "ce1fa418de16a19495a9f72495580e3015d7745c296d3ce0485897f902ddedfb"
+  },
+  "werkstatt/assets/werkbank-foto.jpg": {
+    "bytes": 194449,
+    "sha256": "01dcfb5c1efc068347b3a46382818daa5c02f6d3a4f5bdb8d0ea47af4291311d"
+  },
+  "werkstatt/assets/wood-color.jpg": {
+    "bytes": 215573,
+    "sha256": "460dd08d240f4a1f02982415048c3c5c200f385db212da18dc7e2df68bf4d0be"
+  },
+  "werkstatt/assets/wood-normal.jpg": {
+    "bytes": 51927,
+    "sha256": "9bf7ddf5721e225c20290f1772ae37f9bdfd49658f6d458259eb794e2149d3cf"
+  },
+  "werkstatt/assets/ws-quinoa-logo.jpg": {
+    "bytes": 191031,
+    "sha256": "8ac863ca856b37ecc4080dee238f1452aa37e4175ef2900ce130a7627bef887f"
+  },
+  "werkstatt/werkstatt-3d.css": {
+    "bytes": 20260,
+    "sha256": "0d8b5bf3f3b34cc97e3cf10844f3acb922ad1f3b926dc46ecc1ddc8196131c7b"
+  },
+  "werkstatt/werkstatt-contracts.js": {
+    "bytes": 3174,
+    "sha256": "6c59b9b63b465400fa50b5d91671938fab48d4a8e4b4924eb3abc56e2ef1af49"
+  },
+  "werkstatt/werkstatt-core.js": {
+    "bytes": 15867,
+    "sha256": "acd09b77b98b6b879ef0384774dd8e16aac6beed9e9bb352c4f73f5880b6bb69"
+  },
+  "werkstatt/werkstatt-details.js": {
+    "bytes": 26133,
+    "sha256": "4b90b05ae97ed7152df3d2f6f879cf88a2c42d912ebd6ce652e8bb82a65d3123"
+  },
+  "werkstatt/werkstatt-handling.js": {
+    "bytes": 90512,
+    "sha256": "ce8e87c74d6065d6b6402c7d40ee744f5001426a02ceba83aeda774b4f52bffd"
+  },
+  "werkstatt/werkstatt-print-models.js": {
+    "bytes": 11648,
+    "sha256": "3c31b96d13851aa755b0c87200499cd4cc22e0c0f8a40cccb30932fc2302be7c"
+  },
+  "werkstatt/werkstatt-v4.css": {
+    "bytes": 3305,
+    "sha256": "d995df0f4cf3ad8036eee11b36ade047df66061bc3cb4cebc708824b01ecc954"
+  },
+  "werkstatt/werkstatt-v5.css": {
+    "bytes": 5386,
+    "sha256": "55bf8029c87ac4702a9240c7c28381a8cf81701434aa7fca04825bf2e5fd97c6"
+  },
+  "werkstatt/werkstatt.css": {
+    "bytes": 147460,
+    "sha256": "f87f85498919173c04664b0b6473f186e92f8c4ccfab53be154daaea29f36397"
+  },
+  "werkstatt/werkstatt.html": {
+    "bytes": 22270,
+    "sha256": "d1d9d353d143d4fc37903d82a0578efcd3c57e9d1c98c3491643730b6da35990"
+  },
+  "werkstatt/werkstatt.js": {
+    "bytes": 64042,
+    "sha256": "917ecc5bf0038f38873ec0755244764d90df92f8fd335a46fc918a90a56eb12b"
+  }
+}

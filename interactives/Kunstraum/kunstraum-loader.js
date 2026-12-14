@@ -32,7 +32,7 @@
     previousBodyOverflow=document.body.style.overflow;document.body.style.overflow='hidden';
     dialog = document.createElement('div'); dialog.className = 'kunstraum-dialog'; dialog.setAttribute('role','dialog');
     dialog.setAttribute('aria-modal','true'); dialog.setAttribute('aria-label','Quinoa-Kunstatelier');
-    dialog.innerHTML = '<button type="button" class="kunstraum-dialog__close" aria-label="Kunstraum schließen" title="Kunstraum schließen">×</button><iframe title="Quinoa-Kunstatelier" allow="fullscreen" src="'+new URL('kunstraum/kunstraum.html?v=realism3',base).href+'"></iframe>';
+    dialog.innerHTML = '<button type="button" class="kunstraum-dialog__close" aria-label="Kunstraum schließen" title="Kunstraum schließen">×</button><iframe title="Quinoa-Kunstatelier" allow="fullscreen" src="'+new URL('kunstraum/kunstraum.html?v=pro7',base).href+'"></iframe>';
     const closeButton = dialog.querySelector('.kunstraum-dialog__close');
     closeButton.addEventListener('click', close);
     const frame = dialog.querySelector('iframe'); frame.addEventListener('error', close, {once:true}); frame.addEventListener('abort', close, {once:true});

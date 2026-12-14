@@ -1,0 +1,26 @@
+@import url('./werkstatt-3d.css');
+.ws4-photo-window{position:relative;width:100%;aspect-ratio:591/887;overflow:hidden;border-radius:10px;background:#d4c7b5}
+.ws4-photo-window img{display:block;width:300%;height:100%;max-width:none;object-fit:fill;transition:transform .35s ease}
+.ws3-person-photo{display:flex;flex-direction:column;justify-content:center;gap:12px;padding:18px;background:#dcd3c5}
+.ws3-person-photo>small{position:static;font-size:10px;line-height:1.4;color:#5a534a}
+.ws3-safety-text{padding:clamp(18px,3vw,42px);overflow:auto}
+.ws3-safety-text h2{font-size:clamp(23px,3vw,36px);line-height:1.1;margin:10px 0 16px}
+.ws3-photo-gear{grid-template-columns:1fr;gap:8px;margin:18px 0}
+.ws3-photo-gear button{padding:13px 15px;display:block;text-align:left;font-size:14px}
+.ws3-photo-gear button:disabled{opacity:.45;cursor:not-allowed}
+.ws4-rules{padding-left:19px;font-size:13px;line-height:1.6;color:#535d58;margin:12px 0 18px}
+.ws4-rules li{margin:6px 0}
+.ws4-rechoose{position:absolute;right:15px;top:69px;z-index:5;font-size:12px}
+.ws4-saw-choice{position:absolute;inset:0;z-index:95;background:#16232cc7;display:grid;place-items:center;padding:20px;backdrop-filter:blur(5px)}
+.ws4-saw-choice>div{background:#f4eee3;border:1px solid #fff9;border-radius:16px;box-shadow:0 20px 70px #0005;padding:clamp(18px,3vw,32px);max-width:660px;color:#263a42}
+.ws4-saw-choice h2{font-size:28px;margin:9px 0}.ws4-saw-choice p{font-size:14px;color:#596466}.ws4-saw-choice small{display:block;margin-top:16px;font-size:9px;line-height:1.5;color:#67695e}
+.ws4-saw-cards{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:20px}
+.ws4-saw-cards button{font:inherit;border:1px solid #b5baad;background:#fffaf0;border-radius:10px;overflow:hidden;text-align:left;padding:0 0 16px;cursor:pointer;color:#2c4148}
+.ws4-saw-cards button:hover,.ws4-saw-cards button:focus-visible{outline:3px solid #628283;outline-offset:2px}
+.ws4-saw-cards img{width:100%;height:160px;object-fit:contain;display:block;background:white;padding:8px;box-sizing:border-box}
+.ws4-saw-cards b,.ws4-saw-cards span{display:block;margin:12px 14px 0}.ws4-saw-cards span{font-size:12px;line-height:1.4}
+.ws3-readout{font-size:14px!important;font-weight:650;color:#243f49!important;background:#dde6de;border:1px solid #b9c9b9;border-radius:7px;padding:9px 12px;line-height:1.4;min-height:20px}
+.ws3-task p{font-size:13px;line-height:1.45;color:#414e50}.ws3-task h2{font-size:22px;margin-bottom:8px}.ws3-task{padding:16px 21px}.ws3-tooltip{font-size:12px;max-width:65%;line-height:1.4}.ws3-return-tool{font-size:12px;bottom:60px;border:2px solid #657f80}
+.ws3-toast{background:#1d4748ed;color:#fff4df;border-color:#94b1a1;font-weight:600;top:114px}.ws3-help-grid p{line-height:1.6}
+.ws4-saw-choice[hidden],.ws4-rechoose[hidden]{display:none!important}
+@media(max-width:720px){.ws3-person-photo{padding:9px}.ws3-person-photo>small{font-size:8px}.ws3-safety-text{padding:14px}.ws3-safety-text h2{font-size:23px}.ws4-rules{font-size:10px;line-height:1.45}.ws3-photo-gear button{font-size:11px;padding:10px}.ws3-readout{font-size:11px!important;padding:7px}.ws3-task{padding:10px}.ws3-task h2{font-size:18px}.ws3-task p{font-size:11px}.ws4-rechoose{right:8px;top:61px;font-size:10px}.ws4-saw-cards img{height:110px}.ws3-toast{top:102px}}

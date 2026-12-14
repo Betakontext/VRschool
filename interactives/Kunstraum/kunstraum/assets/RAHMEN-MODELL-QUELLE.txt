@@ -1,0 +1,14 @@
+Hanging Picture Frame 01
+Autor: James Ray Cock
+Quelle: https://polyhaven.com/a/hanging_picture_frame_01
+Lizenz: CC0 / https://polyhaven.com/license
+
+Verwendet: vollständige Original-Rahmengeometrie samt Passepartout, Rückwand,
+Aufhängung und zugehörigen fotografischen/physikalischen Materialkarten (1K).
+Bearbeitung: Mitgeliefertes Motiv und Glasscheibe entfernt, damit ausschließlich
+die Schülerbilder erscheinen und keine künstliche Reflexion sie verdeckt.
+Alle Modell- und Texturdaten sind in frame-real.glb eingebettet; keine Netzabrufe
+im Spiel. Das Modell ist auf die bisherige äußere Größe angepasst.
+
+Die vorherigen fotografischen Tischholztexturen bleiben aus Kompatibilitätsgründen
+enthalten, werden am neuen Rahmen aber nicht mehr verwendet.

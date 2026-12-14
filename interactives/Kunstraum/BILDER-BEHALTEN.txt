@@ -1,0 +1,7 @@
+Galerie bleibt beim Neuladen und beim normalen Neustart des Spiels erhalten. Zusätzlich werden neue Speicherungen in der separaten IndexedDB quinoa-kunst-archiv abgelegt. Bei leerem oder gelöschtem localStorage wird diese Sicherung beim nächsten Öffnen des Malspiels automatisch wiederhergestellt.
+
+In der Galerie gibt es: Sicherung herunterladen / Sicherung laden / Speicher schützen. Lade regelmäßig die JSON-Datei herunter. Sie kann auch auf einem anderen PC importiert werden. Import fügt Bilder hinzu und überschreibt die vorhandenen nicht.
+
+WICHTIG: Vollständiges Löschen der Browser-/Website-Daten entfernt auch IndexedDB. Dann hilft nur die heruntergeladene Sicherung. Ein anderer Browser oder anderer localhost-Port hat eigenen Speicher. Es gibt keinen gemeinsamen Server-Speicher. Kein automatischer Backup-Download ohne Klick.
+
+Die Position und das Modell des Ausstellungsrahmens bleiben unverändert. Personen-Dekoration aus der Mal-App entfernt, vorhandene Tour-Panoramen nicht verändert. Nur interactives/Kunstraum ersetzen, niemals Hauptindex.
